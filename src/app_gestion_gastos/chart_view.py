@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app_gestion_gastos.filters import FilterState, FilterWidget
 from app_gestion_gastos.services import ExpenseService
 
 MONTH_NAMES = (
@@ -45,6 +46,11 @@ class ExpenseChartView(QWidget):
         super().__init__(parent)
         self._service = service
         self.scope_tabs = QTabWidget()
+        self.filter_widget = FilterWidget(service)
+        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget.set_categories(service.list_categories())
+        self.categories_filter: list[str] = []
+        self.subcategories_filter: list[str] = []
 
         year_tab = QWidget()
         self.year_input = QSpinBox()
@@ -135,12 +141,24 @@ class ExpenseChartView(QWidget):
         options_layout.addWidget(self.categories_check)
         options_layout.addWidget(self.totals_check)
         options_layout.addWidget(self.investments_check)
+        options_layout.addWidget(self.filter_widget)
         options_layout.addStretch()
         options_layout.addWidget(self.generate_button)
         layout = QVBoxLayout(self)
         layout.addWidget(self.scope_tabs)
         layout.addLayout(options_layout)
         layout.addWidget(self.canvas, 1)
+        self._generate()
+
+    def _on_filters_applied(self, state: FilterState) -> None:
+        new_categories = list(state.categories)
+        new_subcategories = list(state.subcategories)
+        for cat in new_categories:
+            if cat not in self.categories_filter:
+                self.categories_filter.append(cat)
+        for sub in new_subcategories:
+            if sub not in self.subcategories_filter:
+                self.subcategories_filter.append(sub)
         self._generate()
 
     def refresh(self) -> None:
@@ -157,6 +175,8 @@ class ExpenseChartView(QWidget):
             period_unit,
             self.categories_check.isChecked(),
             self.investments_check.isChecked(),
+            self.categories_filter,
+            self.subcategories_filter,
         )
         total = sum((item.amount for item in chart_data), Decimal("0"))
         self._draw_chart(chart_data, period_unit, total)

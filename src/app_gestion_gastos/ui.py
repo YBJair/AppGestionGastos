@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app_gestion_gastos.filters import FilterState, FilterWidget
 from app_gestion_gastos.sortable_table import SortableTableWidget
 from rapidfuzz import fuzz, process
 
@@ -303,6 +304,15 @@ class MainWindow(QMainWindow):
         self._loading_table = False
         self.table.itemChanged.connect(self._expense_cell_changed)
 
+        self.filter_widget = FilterWidget(service, include_date_filters=True)
+        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget.set_categories(service.list_categories())
+
+        self.categories_filter: list[str] = []
+        self.subcategories_filter: list[str] = []
+        self.date_from_filter: date | None = None
+        self.date_to_filter: date | None = None
+
         self.apply_changes_button = QPushButton("Aplicar")
         self.apply_changes_button.clicked.connect(self._apply_selected_changes)
         self.delete_expenses_button = QPushButton("Borrar")
@@ -313,6 +323,7 @@ class MainWindow(QMainWindow):
         expense_actions.addWidget(self.delete_expenses_button)
 
         layout = QVBoxLayout()
+        layout.addWidget(self.filter_widget)
         layout.addLayout(expense_actions)
         layout.addWidget(self.table)
         container = QWidget()
@@ -341,7 +352,12 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def refresh(self) -> None:
-        expenses = self._service.list_expenses()
+        expenses = self._service.list_expenses(
+            self.categories_filter,
+            self.subcategories_filter,
+            self.date_from_filter,
+            self.date_to_filter,
+        )
         self._loading_table = True
         self.table.setRowCount(len(expenses))
         for row_index, expense in enumerate(expenses):
@@ -386,6 +402,7 @@ class MainWindow(QMainWindow):
         self._loading_table = False
         self.chart_view.refresh()
         self.import_jobs_view.refresh()
+        self.breakdown_view.refresh()
         self.similar_import_items_view.refresh()
         self.new_import_items_view.refresh()
 
@@ -404,6 +421,21 @@ class MainWindow(QMainWindow):
             for row in range(self.table.rowCount())
             if self.table.item(row, 6).checkState() == Qt.CheckState.Checked
         ]
+
+    def _on_filters_applied(self, state: FilterState) -> None:
+        new_categories = list(state.categories)
+        new_subcategories = list(state.subcategories)
+        for cat in new_categories:
+            if cat not in self.categories_filter:
+                self.categories_filter.append(cat)
+        for sub in new_subcategories:
+            if sub not in self.subcategories_filter:
+                self.subcategories_filter.append(sub)
+        if state.date_from is not None:
+            self.date_from_filter = state.date_from
+        if state.date_to is not None:
+            self.date_to_filter = state.date_to
+        self.refresh()
 
     def _delete_selected_expenses(self) -> None:
         rows = self._selected_expense_rows()

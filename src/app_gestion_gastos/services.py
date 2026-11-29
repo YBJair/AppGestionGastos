@@ -25,7 +25,13 @@ class ExpenseRepository(Protocol):
 
     def delete_expenses(self, expense_ids: list[int]) -> None: ...
 
-    def list_all(self) -> list[Expense]: ...
+    def list_all(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Expense]: ...
 
     def list_categories(self) -> list[str]: ...
 
@@ -74,7 +80,10 @@ class ExpenseRepository(Protocol):
     def list_import_items_for_job(self, import_job_id: int) -> list[ImportItemSummary]: ...
 
     def list_pending_import_items(
-        self, classification: Literal["similar", "unknown"]
+        self,
+        classification: Literal["similar", "unknown"],
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[PendingImportItemSummary]: ...
 
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]: ...
@@ -94,11 +103,21 @@ class ExpenseRepository(Protocol):
     ) -> list[Expense]: ...
 
     def get_total_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> Decimal: ...
 
     def get_breakdown_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ExpenseBreakdown]: ...
 
     def get_chart_data(
@@ -108,6 +127,8 @@ class ExpenseRepository(Protocol):
         period_unit: Literal["month", "week"],
         by_category: bool,
         exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ChartData]: ...
 
 
@@ -136,8 +157,14 @@ class ExpenseService:
         )
         return self._repository.add(expense)
 
-    def list_expenses(self) -> list[Expense]:
-        return self._repository.list_all()
+    def list_expenses(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Expense]:
+        return self._repository.list_all(categories, subcategories, date_from, date_to)
 
     def update_expenses(self, expenses: list[Expense]) -> None:
         self._repository.update_expenses(expenses)
@@ -211,9 +238,14 @@ class ExpenseService:
         return self._repository.list_import_items_for_job(import_job_id)
 
     def list_pending_import_items(
-        self, classification: Literal["similar", "unknown"]
+        self,
+        classification: Literal["similar", "unknown"],
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[PendingImportItemSummary]:
-        return self._repository.list_pending_import_items(classification)
+        return self._repository.list_pending_import_items(
+            classification, categories, subcategories
+        )
 
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]:
         return self._repository.get_expenses_for_month(year, month)
@@ -239,17 +271,27 @@ class ExpenseService:
         return self._repository.get_expenses_for_week_and_category(year, week, category_id)
 
     def get_total_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> Decimal:
         return self._repository.get_total_between_dates(
-            start_date, end_date, exclude_investments
+            start_date, end_date, exclude_investments, categories, subcategories
         )
 
     def get_breakdown_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ExpenseBreakdown]:
         return self._repository.get_breakdown_between_dates(
-            start_date, end_date, exclude_investments
+            start_date, end_date, exclude_investments, categories, subcategories
         )
 
     def get_chart_data(
@@ -259,7 +301,15 @@ class ExpenseService:
         period_unit: Literal["month", "week"],
         by_category: bool,
         exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ChartData]:
         return self._repository.get_chart_data(
-            start_date, end_date, period_unit, by_category, exclude_investments
+            start_date,
+            end_date,
+            period_unit,
+            by_category,
+            exclude_investments,
+            categories,
+            subcategories,
         )

@@ -21,6 +21,7 @@ from app_gestion_gastos.models import (
     ParsedPdfTransaction,
     PendingImportItemSummary,
 )
+from app_gestion_gastos.filters import build_where_conditions
 from app_gestion_gastos.text_utils import normalize_text
 
 IMPORT_MATCH_THRESHOLD = 90
@@ -183,11 +184,13 @@ class SQLiteDatabase:
             ]
 
     def list_pending_import_items(
-        self, classification: Literal["similar", "unknown"]
+        self,
+        classification: Literal["similar", "unknown"],
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[PendingImportItemSummary]:
         with self.connect() as connection:
-            rows = connection.execute(
-                """
+            query = """
                 SELECT
                     import_items.raw_description,
                     import_items.user_description,
@@ -201,10 +204,16 @@ class SQLiteDatabase:
                 LEFT JOIN categories ON categories.id = import_items.category_id
                 LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id
                 WHERE import_items.classification = ? AND import_items.status = 'pending'
-                ORDER BY import_items.id DESC
-                """,
-                (classification,),
+            """
+            params: list[object] = [classification]
+            filter_sql, filter_params = build_where_conditions(
+                categories, subcategories
             )
+            if filter_sql:
+                query += filter_sql
+                params.extend(filter_params)
+            query += " ORDER BY import_items.id DESC"
+            rows = connection.execute(query, tuple(params)).fetchall()
             return [
                 PendingImportItemSummary(
                     raw_description=row["raw_description"],
@@ -958,17 +967,29 @@ class SQLiteDatabase:
                 f"DELETE FROM expenses WHERE id IN ({placeholders})", unique_ids
             )
 
-    def list_all(self) -> list[Expense]:
+    def list_all(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Expense]:
         with self.connect() as connection:
-            rows = connection.execute(
+            query = (
                 "SELECT expenses.id, categories.name AS category, "
                 "subcategories.name AS subcategory, "
                 "expenses.description, expenses.amount, expenses.expense_date, "
                 "expenses.import_job_id, expenses.import_item_id, expenses.generic "
                 "FROM expenses LEFT JOIN categories ON categories.id = expenses.category_id "
-                "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id "
-                "ORDER BY expenses.expense_date DESC, expenses.id DESC"
-            ).fetchall()
+                "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id"
+            )
+            where_sql, params = build_where_conditions(
+                categories, subcategories, date_from, date_to
+            )
+            if where_sql:
+                query += " WHERE " + where_sql
+            query += " ORDER BY expenses.expense_date DESC, expenses.id DESC"
+            rows = connection.execute(query, params).fetchall()
         return [
             Expense(
                 id=row["id"],
@@ -1027,34 +1048,47 @@ class SQLiteDatabase:
         )
 
     def get_total_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> Decimal:
         if end_date < start_date:
             raise ValueError("La fecha final debe ser igual o posterior a la inicial.")
         with self.connect() as connection:
             query = (
-                "SELECT COALESCE(SUM(amount), 0) AS total "
-                "FROM expenses WHERE expense_date BETWEEN ? AND ?"
+                "SELECT COALESCE(SUM(expenses.amount), 0) AS total "
+                "FROM expenses "
+                "LEFT JOIN categories ON categories.id = expenses.category_id "
+                "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id "
+                "WHERE expenses.expense_date BETWEEN ? AND ?"
             )
             params: tuple[object, ...] = (start_date.isoformat(), end_date.isoformat())
+            conditions: list[str] = []
             if exclude_investments:
-                query += (
-                    " AND (categories.name IS NULL OR categories.name <> 'Inversiones')"
+                conditions.append(
+                    "(categories.name IS NULL OR categories.name <> 'Inversiones')"
                 )
-                # join needed only when excluding; expenses LEFT JOIN categories already
-                # not present, so add it
-                query = (
-                    "SELECT COALESCE(SUM(expenses.amount), 0) AS total "
-                    "FROM expenses "
-                    "LEFT JOIN categories ON categories.id = expenses.category_id "
-                    "WHERE expenses.expense_date BETWEEN ? AND ? "
-                    "AND (categories.name IS NULL OR categories.name <> 'Inversiones')"
-                )
+            filter_sql, filter_params = build_where_conditions(
+                categories, subcategories
+            )
+            if filter_sql:
+                conditions.append(filter_sql)
+                params += filter_params
+            if conditions:
+                query += " AND " + " AND ".join(conditions)
             row = connection.execute(query, params).fetchone()
         return Decimal(row["total"]) / 100
 
     def get_breakdown_between_dates(
-        self, start_date: date, end_date: date, exclude_investments: bool = False
+        self,
+        start_date: date,
+        end_date: date,
+        exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ExpenseBreakdown]:
         if end_date < start_date:
             raise ValueError("La fecha final debe ser igual o posterior a la inicial.")
@@ -1071,10 +1105,19 @@ class SQLiteDatabase:
                 WHERE expenses.expense_date BETWEEN ? AND ?
             """
             params: tuple[object, ...] = (start_date.isoformat(), end_date.isoformat())
+            conditions: list[str] = []
             if exclude_investments:
-                query += (
-                    " AND (categories.name IS NULL OR categories.name <> 'Inversiones')"
+                conditions.append(
+                    "(categories.name IS NULL OR categories.name <> 'Inversiones')"
                 )
+            filter_sql, filter_params = build_where_conditions(
+                categories, subcategories
+            )
+            if filter_sql:
+                conditions.append(filter_sql)
+                params += filter_params
+            if conditions:
+                query += " AND " + " AND ".join(conditions)
             query += (
                 " GROUP BY month, category, subcategory "
                 "ORDER BY month, category COLLATE NOCASE, subcategory COLLATE NOCASE"
@@ -1097,6 +1140,8 @@ class SQLiteDatabase:
         period_unit: Literal["month", "week"],
         by_category: bool,
         exclude_investments: bool = False,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
     ) -> list[ChartData]:
         if end_date < start_date:
             raise ValueError("La fecha final debe ser igual o posterior a la inicial.")
@@ -1116,7 +1161,12 @@ class SQLiteDatabase:
         category_group = ", category" if by_category else ""
         category_join = (
             "LEFT JOIN categories ON categories.id = expenses.category_id "
-            if by_category or exclude_investments
+            if by_category or exclude_investments or categories or subcategories
+            else ""
+        )
+        subcategory_join = (
+            "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id "
+            if subcategories
             else ""
         )
         category_order = ", category COLLATE NOCASE" if by_category else ""
@@ -1125,13 +1175,23 @@ class SQLiteDatabase:
             "SUM(expenses.amount) AS amount "
             "FROM expenses "
             f"{category_join}"
+            f"{subcategory_join}"
             "WHERE expenses.expense_date BETWEEN ? AND ? "
         )
         params: tuple[object, ...] = (start_date.isoformat(), end_date.isoformat())
+        conditions: list[str] = []
         if exclude_investments:
-            query += (
-                "AND (categories.name IS NULL OR categories.name <> 'Inversiones') "
+            conditions.append(
+                "(categories.name IS NULL OR categories.name <> 'Inversiones')"
             )
+        filter_sql, filter_params = build_where_conditions(
+            categories, subcategories
+        )
+        if filter_sql:
+            conditions.append(filter_sql)
+            params += filter_params
+        if conditions:
+            query += " AND " + " AND ".join(conditions)
         query += f"GROUP BY period{category_group} "
         query += f"ORDER BY period{category_order}"
         with self.connect() as connection:

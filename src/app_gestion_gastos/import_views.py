@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app_gestion_gastos.filters import FilterState, FilterWidget
 from app_gestion_gastos.sortable_table import SortableTableWidget
 
 from app_gestion_gastos.csv_importer import CsvImportError
@@ -258,6 +259,12 @@ class PendingImportItemsView(QWidget):
         super().__init__(parent)
         self._service = service
         self._classification = classification
+        self.categories_filter: list[str] = []
+        self.subcategories_filter: list[str] = []
+
+        self.filter_widget = FilterWidget(service)
+        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget.set_categories(service.list_categories())
 
         self.table = SortableTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
@@ -278,15 +285,31 @@ class PendingImportItemsView(QWidget):
         self.delete_button.clicked.connect(self._delete_selected)
         buttons = QHBoxLayout()
         buttons.addWidget(self.delete_button)
+        buttons.addWidget(self.filter_widget)
         buttons.addStretch()
         layout = QVBoxLayout(self)
         layout.addLayout(buttons)
         layout.addWidget(self.table)
         self.refresh()
 
+    def _on_filters_applied(self, state: FilterState) -> None:
+        new_categories = list(state.categories)
+        new_subcategories = list(state.subcategories)
+        for cat in new_categories:
+            if cat not in self.categories_filter:
+                self.categories_filter.append(cat)
+        for sub in new_subcategories:
+            if sub not in self.subcategories_filter:
+                self.subcategories_filter.append(sub)
+        self.refresh()
+
     def refresh(self) -> None:
         self._loading = True
-        items = self._service.list_pending_import_items(self._classification)
+        items = self._service.list_pending_import_items(
+            self._classification,
+            self.categories_filter,
+            self.subcategories_filter,
+        )
         self.table.setRowCount(len(items))
         for row_index, item in enumerate(items):
             values = (

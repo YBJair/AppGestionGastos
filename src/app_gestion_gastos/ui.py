@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QCompleter,
     QDateEdit,
+    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
@@ -29,6 +30,7 @@ from app_gestion_gastos.breakdown_view import ExpenseBreakdownView
 from app_gestion_gastos.chart_view import ExpenseChartView
 from app_gestion_gastos.import_views import ImportJobsView, PendingImportItemsView
 from app_gestion_gastos.models import Expense
+from app_gestion_gastos.divide_expense import DivideExpenseDialog
 from app_gestion_gastos.services import ExpenseService
 from app_gestion_gastos.text_utils import normalize_text
 
@@ -317,10 +319,13 @@ class MainWindow(QMainWindow):
         self.apply_changes_button.clicked.connect(self._apply_selected_changes)
         self.delete_expenses_button = QPushButton("Borrar")
         self.delete_expenses_button.clicked.connect(self._delete_selected_expenses)
+        self.divide_expense_button = QPushButton("Dividir")
+        self.divide_expense_button.clicked.connect(self._divide_selected_expense)
         expense_actions = QHBoxLayout()
         expense_actions.addStretch()
         expense_actions.addWidget(self.apply_changes_button)
         expense_actions.addWidget(self.delete_expenses_button)
+        expense_actions.addWidget(self.divide_expense_button)
 
         layout = QVBoxLayout()
         layout.addWidget(self.filter_widget)
@@ -501,6 +506,41 @@ class MainWindow(QMainWindow):
             subcategory=self.table.item(row, 4).text().strip(),
             generic=self.table.item(row, 5).checkState() == Qt.CheckState.Checked,
         )
+
+    def _divide_selected_expense(self) -> None:
+        rows = self._selected_expense_rows()
+        if len(rows) != 1:
+            QMessageBox.warning(
+                self,
+                "Dividir gasto",
+                "Selecciona exactamente un gasto para dividir.",
+            )
+            return
+
+        row = rows[0]
+        expense_id = self.table.item(row, 6).data(Qt.ItemDataRole.UserRole)
+        expenses = self._service.list_expenses()
+        expense = next((e for e in expenses if e.id == expense_id), None)
+        if expense is None:
+            QMessageBox.warning(
+                self,
+                "Dividir gasto",
+                "No se pudo encontrar el gasto seleccionado.",
+            )
+            return
+
+        try:
+            dialog = DivideExpenseDialog(self._service, expense, self)
+            result = dialog.exec_()
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                "Error al abrir diálogo",
+                f"Se produjo un error al abrir el diálogo de dividir:\n{str(e)}",
+            )
+            return
+        if result == QDialog.DialogCode.Accepted:
+            self.refresh()
 
     def _main_tab_changed(self, index: int) -> None:
         if self.tabs.widget(index) is self.chart_view:

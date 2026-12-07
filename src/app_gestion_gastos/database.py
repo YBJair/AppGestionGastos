@@ -81,7 +81,7 @@ SCHEMA = (
         classification TEXT NOT NULL DEFAULT 'unknown'
             CHECK (classification IN ('identical', 'similar', 'unknown')),
         status TEXT NOT NULL DEFAULT 'pending'
-            CHECK (status IN ('pending', 'accepted', 'rejected'))
+            CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated'))
     )
     """,
 )
@@ -228,6 +228,50 @@ class SQLiteDatabase:
                 for row in rows
             ]
 
+    def list_duplicated_import_items(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+    ) -> list[PendingImportItemSummary]:
+        with self.connect() as connection:
+            query = """
+                SELECT
+                    import_items.raw_description,
+                    import_items.user_description,
+                    import_items.id,
+                    import_items.generic,
+                    import_items.amount,
+                    categories.name AS category,
+                    subcategories.name AS subcategory,
+                    import_items.expense_date
+                FROM import_items
+                LEFT JOIN categories ON categories.id = import_items.category_id
+                LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id
+                WHERE import_items.status = 'duplicated'
+            """
+            params: list[object] = []
+            filter_sql, filter_params = build_where_conditions(
+                categories, subcategories
+            )
+            if filter_sql:
+                query += filter_sql
+                params.extend(filter_params)
+            query += " ORDER BY import_items.id DESC"
+            rows = connection.execute(query, tuple(params)).fetchall()
+            return [
+                PendingImportItemSummary(
+                    raw_description=row["raw_description"],
+                    user_description=row["user_description"],
+                    amount=Decimal(row["amount"]) / 100,
+                    category=row["category"],
+                    subcategory=row["subcategory"],
+                    expense_date=date.fromisoformat(row["expense_date"]),
+                    id=row["id"],
+                    generic=bool(row["generic"]),
+                )
+                for row in rows
+            ]
+
     def list_subcategories(self, category: str) -> list[str]:
         if not category.strip():
             return []
@@ -288,11 +332,53 @@ class SQLiteDatabase:
             raise ValueError("La descripcion importada es obligatoria.")
         if not amount.is_finite() or amount <= 0:
             raise ValueError("El importe debe ser mayor que cero.")
-        amount_cents = amount * 100
-        if amount_cents != amount_cents.to_integral_value():
+        amount_cents = int(amount * 100)
+        if amount_cents != amount * 100:
             raise ValueError("El importe no puede tener mas de dos decimales.")
 
         with self.connect() as connection:
+            existing = connection.execute(
+                """
+                SELECT id FROM import_items
+                WHERE raw_description = ?
+                  AND amount = ?
+                  AND expense_date = ?
+                """,
+                (raw_description.strip(), amount_cents, expense_date.isoformat()),
+            ).fetchone()
+            if existing is not None:
+                # Ya existe un item con mismos datos, marcar como duplicado
+                # sin tocar el existente
+                item_id = connection.execute(
+                    """
+                    INSERT INTO import_items (
+                        import_job_id, raw_description, user_description,
+                        normalized_description, amount, expense_date, category_id,
+                        subcategory_id, classification, status, generic
+                    ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                    """,
+                    (
+                        import_job_id,
+                        raw_description.strip(),
+                        raw_description.strip(),
+                        normalized_description,
+                        amount_cents,
+                        expense_date.isoformat(),
+                    ),
+                ).lastrowid
+                self._refresh_import_job_status(connection, import_job_id)
+                return ImportProcessingResult(
+                    import_item_id=item_id,
+                    classification=ImportClassification(
+                        classification="unknown",
+                        status="duplicated",
+                        user_description=None,
+                        category_id=None,
+                        subcategory_id=None,
+                        create_expense=False,
+                    ),
+                    expense_id=None,
+                )
             result = self._insert_classified_import_item(
                 connection,
                 import_job_id,
@@ -350,6 +436,35 @@ class SQLiteDatabase:
                 else:
                     subcategory_id = subcategory[0]
 
+                existing = connection.execute(
+                    """
+                    SELECT id FROM import_items
+                    WHERE raw_description = ?
+                      AND amount = ?
+                      AND expense_date = ?
+                    """,
+                    (row.note.strip(), row.amount_cents, row.expense_date.isoformat()),
+                ).fetchone()
+                if existing is not None:
+                    connection.execute(
+                        """
+                        INSERT INTO import_items (
+                            import_job_id, raw_description, user_description,
+                            normalized_description, amount, expense_date, category_id,
+                            subcategory_id, classification, status, generic
+                        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                        """,
+                        (
+                            import_job_id,
+                            row.note.strip(),
+                            row.note.strip(),
+                            row.normalized_note,
+                            row.amount_cents,
+                            row.expense_date.isoformat(),
+                        ),
+                    )
+                    self._refresh_import_job_status(connection, import_job_id)
+                    continue
                 item_id = connection.execute(
                     """
                     INSERT INTO import_items (
@@ -527,7 +642,7 @@ class SQLiteDatabase:
                 connection.execute(
                     """
                     UPDATE import_items
-                    SET user_description = ?, category_id = ?, subcategory_id = ?, amount = ?
+                    SET user_description = ?, category_id = ?, subcategory_id = ?
                     WHERE import_job_id = ?
                       AND normalized_description = ?
                       AND status = 'pending'
@@ -538,7 +653,6 @@ class SQLiteDatabase:
                         user_description,
                         category_id,
                         subcategory_id,
-                        effective_amount,
                         item["import_job_id"],
                         item["normalized_description"],
                         import_item_id,
@@ -585,11 +699,15 @@ class SQLiteDatabase:
         with self.connect() as connection:
             placeholders = ", ".join("?" for _ in import_item_ids)
             job_rows = connection.execute(
-                f"SELECT DISTINCT import_job_id FROM import_items WHERE id IN ({placeholders})",
+                f"""SELECT DISTINCT import_job_id FROM import_items 
+                    WHERE id IN ({placeholders}) 
+                      AND status = 'duplicated'""",
                 tuple(import_item_ids),
             ).fetchall()
             connection.execute(
-                f"DELETE FROM import_items WHERE id IN ({placeholders})",
+                f"""DELETE FROM import_items 
+                    WHERE id IN ({placeholders}) 
+                      AND status = 'duplicated'""",
                 tuple(import_item_ids),
             )
             for row in job_rows:
@@ -604,6 +722,46 @@ class SQLiteDatabase:
         amount_cents: int,
         expense_date: date,
     ) -> ImportProcessingResult:
+        existing = connection.execute(
+            """
+            SELECT id FROM import_items
+            WHERE raw_description = ?
+              AND amount = ?
+              AND expense_date = ?
+            """,
+            (raw_description.strip(), amount_cents, expense_date.isoformat()),
+        ).fetchone()
+        if existing is not None:
+            item_id = connection.execute(
+                """
+                INSERT INTO import_items (
+                    import_job_id, raw_description, user_description,
+                    normalized_description, amount, expense_date, category_id,
+                    subcategory_id, classification, status, generic
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                """,
+                (
+                    import_job_id,
+                    raw_description.strip(),
+                    raw_description.strip(),
+                    normalized_description,
+                    amount_cents,
+                    expense_date.isoformat(),
+                ),
+            ).lastrowid
+            self._refresh_import_job_status(connection, import_job_id)
+            return ImportProcessingResult(
+                import_item_id=item_id,
+                classification=ImportClassification(
+                    classification="unknown",
+                    status="duplicated",
+                    user_description=None,
+                    category_id=None,
+                    subcategory_id=None,
+                    create_expense=False,
+                ),
+                expense_id=None,
+            )
         classification = self._classify_import_description(connection, normalized_description)
         item_id = connection.execute(
             """
@@ -793,7 +951,13 @@ class SQLiteDatabase:
         has_user_description = "user_description" in import_item_columns
         has_generic = "generic" in import_item_columns
         has_classification_check = "check (classification in" in import_items_schema.lower()
-        if not has_user_description or not has_generic or not has_classification_check:
+        has_duplicated_check = "duplicated" in import_items_schema.lower()
+        if (
+            not has_user_description
+            or not has_generic
+            or not has_classification_check
+            or not has_duplicated_check
+        ):
             user_description_source = "user_description" if has_user_description else "NULL"
             generic_source = "generic" if has_generic else "0"
             connection.execute(
@@ -812,7 +976,7 @@ class SQLiteDatabase:
                     classification TEXT NOT NULL DEFAULT 'unknown'
                         CHECK (classification IN ('identical', 'similar', 'unknown')),
                     status TEXT NOT NULL DEFAULT 'pending'
-                        CHECK (status IN ('pending', 'accepted', 'rejected'))
+                        CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated'))
                 )
                 """
             )

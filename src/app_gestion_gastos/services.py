@@ -86,6 +86,12 @@ class ExpenseRepository(Protocol):
         subcategories: list[str] | None = None,
     ) -> list[PendingImportItemSummary]: ...
 
+    def list_duplicated_import_items(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+    ) -> list[PendingImportItemSummary]: ...
+
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]: ...
 
     def get_expenses_for_month_and_category(
@@ -246,6 +252,13 @@ class ExpenseService:
         return self._repository.list_pending_import_items(
             classification, categories, subcategories
         )
+
+    def list_duplicated_import_items(
+        self,
+        categories: list[str] | None = None,
+        subcategories: list[str] | None = None,
+    ) -> list[PendingImportItemSummary]:
+        return self._repository.list_duplicated_import_items(categories, subcategories)
 
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]:
         return self._repository.get_expenses_for_month(year, month)

@@ -31,6 +31,7 @@ from app_gestion_gastos.chart_view import ExpenseChartView
 from app_gestion_gastos.import_views import ImportJobsView, PendingImportItemsView
 from app_gestion_gastos.models import Expense
 from app_gestion_gastos.divide_expense import DivideExpenseDialog
+from app_gestion_gastos.import_views import DuplicateImportItemsView
 from app_gestion_gastos.services import ExpenseService
 from app_gestion_gastos.text_utils import normalize_text
 
@@ -347,10 +348,14 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.similar_import_items_view, "Similares")
         self.new_import_items_view = PendingImportItemsView(service, "unknown")
         self.tabs.addTab(self.new_import_items_view, "Nuevas")
+        self.duplicate_import_items_view = DuplicateImportItemsView(service)
+        self.tabs.addTab(self.duplicate_import_items_view, "Duplicados")
+        self.tabs.setTabVisible(self.tabs.indexOf(self.duplicate_import_items_view), False)
         self.expense_view.expense_saved.connect(self.refresh)
         self.import_jobs_view.import_completed.connect(self.refresh)
         self.similar_import_items_view.import_completed.connect(self.refresh)
         self.new_import_items_view.import_completed.connect(self.refresh)
+        self.duplicate_import_items_view.import_completed.connect(self.refresh)
         self.tabs.setCurrentWidget(self.chart_view)
         self.tabs.currentChanged.connect(self._main_tab_changed)
         self.setCentralWidget(self.tabs)
@@ -410,6 +415,11 @@ class MainWindow(QMainWindow):
         self.breakdown_view.refresh()
         self.similar_import_items_view.refresh()
         self.new_import_items_view.refresh()
+        self.duplicate_import_items_view.refresh()
+        self.tabs.setTabVisible(
+            self.tabs.indexOf(self.duplicate_import_items_view),
+            self.duplicate_import_items_view.items_count > 0,
+        )
 
     def _expense_cell_changed(self, item: QTableWidgetItem) -> None:
         if self._loading_table or item.column() == 6:

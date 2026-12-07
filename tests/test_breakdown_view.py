@@ -31,7 +31,7 @@ def test_breakdown_view_groups_month_category_and_subcategory(tmp_path) -> None:
         )
     )
     window = MainWindow(ExpenseService(database))
-    assert window.tabs.count() == 7
+    assert window.tabs.count() == 8
     assert window.tabs.tabText(0) == "Gráfico"
     assert window.tabs.tabText(1) == "Desglose"
     assert window.tabs.tabText(2) == "Gastos"

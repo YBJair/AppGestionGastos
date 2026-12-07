@@ -194,6 +194,223 @@ class SubcategoryDelegate(QStyledItemDelegate):
         model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
 
 
+class DuplicateImportItemsView(QWidget):
+    import_completed = Signal()
+
+    def __init__(
+        self,
+        service: ExpenseService,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._service = service
+        self.categories_filter: list[str] = []
+        self.subcategories_filter: list[str] = []
+
+        self.filter_widget = FilterWidget(service)
+        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget.set_categories(service.list_categories())
+
+        self.table = SortableTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels(
+            ["Descripción", "Alias", "Cantidad", "Categoría", "Subcategoría", "Fecha", "Genérico", "OK"]
+        )
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.set_non_sortable_columns({7})
+        self.table._sort_column = 5
+        self.table._sort_order = Qt.SortOrder.DescendingOrder
+        self.table.setItemDelegateForColumn(1, AliasDelegate(service))
+        self.table.setItemDelegateForColumn(3, CategoryDelegate(service))
+        self.table.setItemDelegateForColumn(4, SubcategoryDelegate(service))
+        self._loading = False
+        self.table.itemChanged.connect(self._item_changed)
+
+        self.delete_all_button = QPushButton("Borrar todo")
+        self.delete_all_button.clicked.connect(self._delete_all)
+        self.delete_button = QPushButton("Borrar")
+        self.delete_button.clicked.connect(self._delete_selected)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.delete_button)
+        buttons.addWidget(self.delete_all_button)
+        buttons.addWidget(self.filter_widget)
+        buttons.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(buttons)
+        layout.addWidget(self.table)
+        self.refresh()
+
+    def _on_filters_applied(self, state: FilterState) -> None:
+        new_categories = list(state.categories)
+        new_subcategories = list(state.subcategories)
+        for cat in new_categories:
+            if cat not in self.categories_filter:
+                self.categories_filter.append(cat)
+        for sub in new_subcategories:
+            if sub not in self.subcategories_filter:
+                self.subcategories_filter.append(sub)
+        self.refresh()
+
+    def refresh(self) -> None:
+        self._loading = True
+        items = self._service.list_duplicated_import_items(
+            self.categories_filter,
+            self.subcategories_filter,
+        )
+        self.table.setRowCount(len(items))
+        for row_index, item in enumerate(items):
+            values = (
+                item.raw_description,
+                item.user_description or "",
+                f"{item.amount:.2f}",
+                item.category or "",
+                item.subcategory or "",
+                item.expense_date.isoformat(),
+            )
+            for column_index, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                cell.setFlags(
+                    Qt.ItemFlag.ItemIsEnabled
+                    | Qt.ItemFlag.ItemIsSelectable
+                    | Qt.ItemFlag.ItemIsEditable
+                )
+                if column_index == 2:
+                    cell.setData(Qt.ItemDataRole.UserRole, item.amount)
+                elif column_index == 5:
+                    cell.setData(Qt.ItemDataRole.UserRole, item.expense_date)
+                self.table.setItem(row_index, column_index, cell)
+
+            generic_item = QTableWidgetItem()
+            generic_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            generic_item.setCheckState(
+                Qt.CheckState.Checked if item.generic else Qt.CheckState.Unchecked
+            )
+            generic_item.setData(Qt.ItemDataRole.UserRole, item.generic)
+            self.table.setItem(row_index, 6, generic_item)
+
+            ok_item = QTableWidgetItem()
+            ok_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            ok_item.setCheckState(Qt.CheckState.Unchecked)
+            ok_item.setData(Qt.ItemDataRole.UserRole, item.id)
+            self.table.setItem(row_index, 7, ok_item)
+        self.table.apply_saved_sort()
+        self._loading = False
+        self.items_count = len(items)
+
+    def _item_changed(self, item: QTableWidgetItem) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        if self._loading or item.column() != 7:
+            return
+        if item.checkState() != Qt.CheckState.Checked:
+            return
+        row = item.row()
+        try:
+            alias = self.table.item(row, 1).text().strip()
+            if not alias:
+                alias = self.table.item(row, 0).text().strip()
+            category = self.table.item(row, 3).text().strip()
+            subcategory = self.table.item(row, 4).text().strip()
+            generic = self.table.item(row, 6).checkState() == Qt.CheckState.Checked
+            import_item_id = self.table.item(row, 7).data(Qt.ItemDataRole.UserRole)
+
+            amount_text = (
+                self.table.item(row, 2).text().strip().replace("€", "").replace(" ", "")
+            )
+            if "," in amount_text:
+                amount_text = amount_text.replace(".", "").replace(",", ".")
+            amount_cents = int(Decimal(amount_text) * 100)
+
+            self._service.accept_import_item_with_data(
+                import_item_id, alias, category, subcategory, generic, amount_cents
+            )
+        except Exception as error:
+            self.table.blockSignals(True)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.table.blockSignals(False)
+            QMessageBox.warning(self, "No se pudo aceptar", str(error))
+            return
+        self.refresh()
+        self.import_completed.emit()
+
+    def _delete_all(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        items = self._service.list_duplicated_import_items(
+            self.categories_filter,
+            self.subcategories_filter,
+        )
+        if not items:
+            return
+
+        item_ids = [item.id for item in items]
+        descriptions = [item.raw_description for item in items]
+
+        answer = QMessageBox.question(
+            self,
+            "Confirmar borrado",
+            f"¿Estás seguro de querer borrar {len(items)} líneas?\n\n"
+            + "\n".join(f"• {d}" for d in descriptions[:10])
+            + (f"\n... y {len(descriptions) - 10} más" if len(descriptions) > 10 else ""),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self._service.delete_import_items(item_ids)
+        except Exception as error:
+            QMessageBox.warning(self, "No se pudo borrar", str(error))
+            return
+
+        self.refresh()
+        self.import_completed.emit()
+
+    def _delete_selected(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        selected_rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
+        if not selected_rows and self.table.currentRow() >= 0:
+            selected_rows = [self.table.currentRow()]
+        if not selected_rows:
+            return
+
+        item_ids = [self.table.item(row, 7).data(Qt.ItemDataRole.UserRole) for row in selected_rows]
+        item_ids = [item_id for item_id in item_ids if item_id is not None]
+        if not item_ids:
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Confirmar borrado",
+            f"¿Estás seguro de querer borrar {len(item_ids)} líneas?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self._service.delete_import_items(item_ids)
+        except Exception as error:
+            QMessageBox.warning(self, "No se pudo borrar", str(error))
+            return
+
+        self.refresh()
+        self.import_completed.emit()
+
+
 class ImportItemsPopup(QDialog):
     def __init__(
         self,

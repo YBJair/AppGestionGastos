@@ -102,7 +102,7 @@ def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path
     window = MainWindow(ExpenseService(database))
     assert window.table.horizontalHeaderItem(window.table.columnCount() - 1).text() == "Seleccionar"
     tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
-    assert tab_names[-3:] == ["Importaciones", "Similares", "Nuevas"]
+    assert tab_names[-3:] == ["Similares", "Nuevas", "Duplicados"]
     application.processEvents()
 
 

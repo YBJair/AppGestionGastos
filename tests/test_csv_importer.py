@@ -22,10 +22,10 @@ def test_parse_cp1252_crlf_csv_with_european_amounts_and_blank_trailing_rows(tmp
     assert rows[0].expense_date == date(2026, 2, 3)
     assert rows[0].amount_cents == 123456
     assert rows[0].note == "Compra de café – reposición"
-    assert rows[0].normalized_note == "compra de cafe reposicion"
+    assert rows[0].normalized_description == "compra de cafe reposicion"
     assert rows[1].amount_cents == 16017
     assert rows[1].note == "Compra; productos básicos"
-    assert rows[1].normalized_note == "compra productos basicos"
+    assert rows[1].normalized_description == "compra productos basicos"
 
 
 def test_parse_export_with_trailing_empty_columns_in_header_and_rows(tmp_path) -> None:

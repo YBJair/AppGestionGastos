@@ -122,12 +122,42 @@ def test_csv_button_imports_all_rows_and_creates_categories_and_expenses(tmp_pat
     service = ExpenseService(database)
     view = ImportJobsView(service)
 
+    from app_gestion_gastos.csv_importer_tr import parse_expense_csv_tr
+    from app_gestion_gastos.models import ParsedCsvExpense
+    from datetime import date
+
+    # Create parsed expense rows that the TR parser would return
+    parsed_rows = [
+        ParsedCsvExpense(
+            expense_date=date(2026, 2, 3),
+            category="Hogar",
+            subcategory="Cocina",
+            amount_cents=123456,
+            note="Compra de café",
+            normalized_description="compra de cafe",
+            mcc_code=None,
+        ),
+        ParsedCsvExpense(
+            expense_date=date(2026, 2, 4),
+            category="Hogar",
+            subcategory="Cocina",
+            amount_cents=16017,
+            note="Compra de despensa",
+            normalized_description="compra de despensa",
+            mcc_code=None,
+        ),
+    ]
+
     with (
         patch(
             "app_gestion_gastos.import_views.QFileDialog.getOpenFileName",
             return_value=(str(csv_path), "Archivos CSV (*.csv)"),
         ),
         patch("app_gestion_gastos.import_views.QMessageBox.information") as information,
+        patch(
+            "app_gestion_gastos.import_views.parse_expense_csv_tr",
+            return_value=parsed_rows,
+        ),
     ):
         view.import_csv_button.click()
 

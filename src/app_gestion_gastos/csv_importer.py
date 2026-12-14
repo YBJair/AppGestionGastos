@@ -76,7 +76,7 @@ def parse_expense_csv(path: str | Path) -> list[ParsedCsvExpense]:
                 subcategory=subcategory,
                 amount_cents=amount_cents,
                 note=note,
-                normalized_note=normalized_note,
+                normalized_description=normalized_note,
             )
         )
     return parsed_rows

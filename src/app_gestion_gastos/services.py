@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Literal, Protocol
 
 from app_gestion_gastos.csv_importer import parse_expense_csv
+from app_gestion_gastos.csv_importer_tr import parse_expense_csv_tr
 from app_gestion_gastos.models import (
     ChartData,
     Expense,
@@ -54,6 +55,10 @@ class ExpenseRepository(Protocol):
     ) -> ImportProcessingResult: ...
 
     def import_csv_expenses(
+        self, filename: str, rows: list[ParsedCsvExpense]
+    ) -> tuple[int, int]: ...
+
+    def import_csv_tr_expenses(
         self, filename: str, rows: list[ParsedCsvExpense]
     ) -> tuple[int, int]: ...
 
@@ -210,6 +215,9 @@ class ExpenseService:
         rows = parse_expense_csv(filename)
         if not rows:
             raise ValueError("El CSV no contiene filas de gastos.")
+        return self._repository.import_csv_expenses(filename, rows)
+
+    def import_csv_tr_expenses(self, filename: str, rows: list[ParsedCsvExpense]) -> tuple[int, int]:
         return self._repository.import_csv_expenses(filename, rows)
 
     def import_pdf_file(self, filename: str) -> tuple[int, int]:

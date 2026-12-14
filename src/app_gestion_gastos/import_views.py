@@ -26,6 +26,7 @@ from app_gestion_gastos.filters import FilterState, FilterWidget
 from app_gestion_gastos.sortable_table import SortableTableWidget
 
 from app_gestion_gastos.csv_importer import CsvImportError
+from app_gestion_gastos.csv_importer_tr import parse_expense_csv_tr
 from app_gestion_gastos.pdf_importer import PdfImportError
 from app_gestion_gastos.models import ImportItemSummary, ImportJobSummary
 from app_gestion_gastos.services import ExpenseService
@@ -38,9 +39,11 @@ class ImportJobsView(QWidget):
         super().__init__(parent)
         self._service = service
 
-        self.import_csv_button = QPushButton("Importar CSV")
+#        self.import_csv_legacy_button = QPushButton("Importar CSV (Legacy)")
+        self.import_csv_button = QPushButton("Importar CSV (TR)")
         self.import_pdf_button = QPushButton("Importar PDF")
-        self.import_csv_button.clicked.connect(self._select_csv_file)
+        self.import_csv_button.clicked.connect(self._select_csv_tr_file)
+#        self.import_csv_legacy_button.clicked.connect(self._select_csv_file)
         self.import_pdf_button.clicked.connect(self._select_pdf_file)
 
         buttons = QHBoxLayout()
@@ -108,6 +111,29 @@ class ImportJobsView(QWidget):
             "Importación completada",
             f"Se importaron {imported_count} gastos.",
         )
+
+    def _select_csv_tr_file(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Importar gastos desde CSV TR",
+            "",
+            "Archivos CSV TR (*.csv)",
+        )
+        if not filename:
+            return
+        try:
+            rows = parse_expense_csv_tr(filename)
+            _, imported_count = self._service.import_csv_tr_expenses(filename, rows)
+        except (CsvImportError, ValueError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "No se pudo importar el CSV TR", str(error))
+            return
+        self.import_completed.emit()
+        QMessageBox.information(
+            self,
+            "Importación completada",
+            f"Se importaron {imported_count} gastos.",
+        )
+
 
     def _select_pdf_file(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(

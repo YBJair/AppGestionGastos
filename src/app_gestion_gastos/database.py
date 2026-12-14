@@ -81,7 +81,8 @@ SCHEMA = (
         classification TEXT NOT NULL DEFAULT 'unknown'
             CHECK (classification IN ('identical', 'similar', 'unknown')),
         status TEXT NOT NULL DEFAULT 'pending'
-            CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated'))
+            CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated')),
+        mcc_code TEXT
     )
     """,
 )
@@ -327,6 +328,7 @@ class SQLiteDatabase:
         raw_description: str,
         amount: Decimal,
         expense_date: date,
+        mcc_code: str | None = None,
     ) -> ImportProcessingResult:
         if not raw_description.strip():
             raise ValueError("La descripcion importada es obligatoria.")
@@ -354,8 +356,8 @@ class SQLiteDatabase:
                     INSERT INTO import_items (
                         import_job_id, raw_description, user_description,
                         normalized_description, amount, expense_date, category_id,
-                        subcategory_id, classification, status, generic
-                    ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                        subcategory_id, classification, status, generic, mcc_code
+                    ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0, ?)
                     """,
                     (
                         import_job_id,
@@ -364,6 +366,7 @@ class SQLiteDatabase:
                         normalized_description,
                         amount_cents,
                         expense_date.isoformat(),
+                        mcc_code,
                     ),
                 ).lastrowid
                 self._refresh_import_job_status(connection, import_job_id)
@@ -451,16 +454,17 @@ class SQLiteDatabase:
                         INSERT INTO import_items (
                             import_job_id, raw_description, user_description,
                             normalized_description, amount, expense_date, category_id,
-                            subcategory_id, classification, status, generic
-                        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                            subcategory_id, classification, status, generic, mcc_code
+                        ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0, ?)
                         """,
                         (
                             import_job_id,
                             row.note.strip(),
                             row.note.strip(),
-                            row.normalized_note,
+                            row.normalized_description,
                             row.amount_cents,
                             row.expense_date.isoformat(),
+                            row.mcc_code,
                         ),
                     )
                     self._refresh_import_job_status(connection, import_job_id)
@@ -477,7 +481,7 @@ class SQLiteDatabase:
                         import_job_id,
                         row.note,
                         row.note,
-                        row.normalized_note,
+                        row.normalized_description,
                         row.amount_cents,
                         row.expense_date.isoformat(),
                         category_id,
@@ -493,7 +497,7 @@ class SQLiteDatabase:
                     """,
                     (
                         row.note,
-                        row.normalized_note,
+                        row.normalized_description,
                         row.expense_date.isoformat(),
                         row.amount_cents,
                         category_id,
@@ -976,7 +980,8 @@ class SQLiteDatabase:
                     classification TEXT NOT NULL DEFAULT 'unknown'
                         CHECK (classification IN ('identical', 'similar', 'unknown')),
                     status TEXT NOT NULL DEFAULT 'pending'
-                        CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated'))
+                        CHECK (status IN ('pending', 'accepted', 'rejected', 'duplicated')),
+                    mcc_code TEXT
                 )
                 """
             )
@@ -986,7 +991,7 @@ class SQLiteDatabase:
                     id, import_job_id, raw_description, user_description,
                     normalized_description, generic,
                     amount, expense_date, category_id, subcategory_id,
-                    classification, status
+                    classification, status, mcc_code
                 )
                 SELECT
                     id, import_job_id, raw_description, {user_description_source},
@@ -995,7 +1000,8 @@ class SQLiteDatabase:
                     CASE WHEN classification IN ('identical', 'similar', 'unknown')
                         THEN classification ELSE 'unknown' END,
                     CASE WHEN status IN ('pending', 'accepted', 'rejected')
-                        THEN status ELSE 'pending' END
+                        THEN status ELSE 'pending' END,
+                    NULL AS mcc_code
                 FROM import_items
                 """
             )

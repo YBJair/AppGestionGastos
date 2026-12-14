@@ -111,7 +111,8 @@ class ParsedCsvExpense:
     subcategory: str
     amount_cents: int
     note: str
-    normalized_note: str
+    normalized_description: str
+    mcc_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

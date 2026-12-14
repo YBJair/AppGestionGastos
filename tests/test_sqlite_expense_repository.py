@@ -252,6 +252,7 @@ def test_initialize_creates_all_requested_tables(tmp_path) -> None:
             "subcategory_id",
             "classification",
             "status",
+            "mcc_code",
         },
     }
 

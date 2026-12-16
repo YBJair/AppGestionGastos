@@ -20,6 +20,7 @@ AppGestionGastos/
     │   ├── breakdown_view.py
     │   ├── chart_view.py
     │   ├── import_views.py  # Vistas de importación (ImportJobsView, PendingImportItemsView, DuplicateImportItemsView)
+    │   ├── travel_views.py  # Vista de viajes y diálogo de creación
     │   ├── breakdown_view.py
     │   ├── chart_view.py
     │   ├── csv_importer.py      # Importador CSV legado (formato antiguo)
@@ -72,6 +73,13 @@ Cada línea importada (`import_item`) se clasifica al importar:
 - Validación: suma de importes debe coincidir con el original (±0.01).
 - Al aplicar: crea gastos individuales con descripción `original (X/Y)`.
 
+### 7. Viajes
+- La vista "Viajes", situada a la derecha de "Importaciones", lista viajes por fecha desde.
+- "Crear viaje" permite indicar nombre y fechas, filtra los gastos disponibles por el rango y suma los seleccionados.
+- Doble clic en un viaje permite editar sus datos y gastos asociados.
+- Cada gasto puede pertenecer a un único viaje. Los ya asignados no aparecen como disponibles para otro.
+- El total se mantiene sincronizado al añadir, modificar o eliminar gastos asociados.
+
 ---
 
 ## Decisiones de diseño
@@ -101,16 +109,18 @@ Cada línea importada (`import_item`) se clasifica al importar:
 
 | Tabla | Columnas principales |
 |-------|---------------------|
-| `expenses` | id, description, amount, expense_date, category_id, subcategory_id, source, generic, import_job_id, import_item_id |
+| `expenses` | id, description, amount, expense_date, category_id, subcategory_id, source, generic, import_job_id, import_item_id, travel_id |
 | `import_items` | id, import_job_id, raw_description, user_description, normalized_description, amount, expense_date, category_id, subcategory_id, classification, status, generic, mcc_code |
 | `categories` | id, name |
 | `subcategories` | id, category_id, name |
 | `import_jobs` | id, source_type, filename, imported_at, status |
+| `travels` | id, name, date_from, date_to, total |
 
 ---
 
 ## Notas de desarrollo
 
+- **Para modelos de IA**: actualiza este contexto tras cambios relevantes de funcionalidad, arquitectura, esquema o decisiones. Edita de forma concisa: modifica secciones existentes, elimina información obsoleta o duplicada y conserva solo lo útil para tareas futuras.
 - Las pruebas están en `tests/`. Algunas asumen comportamiento antiguo (auto-aceptación) y pueden necesitar ajuste.
 - El proyecto usa `pyproject.toml` para dependencias y empaquetado.
 - La base de datos se crea automáticamente en `~/.app_gestion_gastos/gastos.sqlite3`.

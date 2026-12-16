@@ -42,6 +42,142 @@ def test_repository_persists_and_reads_expenses(tmp_path) -> None:
     assert row["import_job_id"] is None
     assert row["import_item_id"] is None
 
+
+def test_travel_totals_follow_expense_changes_and_prevent_reassignment(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "travels.sqlite3")
+    database.initialize()
+    first = database.add(
+        Expense(
+            "Viajes", "Hotel", Decimal("120.00"), date(2026, 8, 2), subcategory="Estancia"
+        )
+    )
+    second = database.add(
+        Expense(
+            "Viajes", "Tren", Decimal("45.50"), date(2026, 8, 3), subcategory="Transporte"
+        )
+    )
+
+    travel_id = database.create_travel(
+        "Fin de semana", date(2026, 8, 1), date(2026, 8, 5), [first.id, second.id]
+    )
+
+    assert database.list_travels()[0].total == Decimal("165.50")
+    assert all(expense.travel_id == travel_id for expense in database.list_all())
+    assert database.list_unassigned_expenses() == []
+
+    with pytest.raises(ValueError, match="ya están asociados"):
+        database.create_travel(
+            "Otro viaje", date(2026, 8, 1), date(2026, 8, 5), [first.id]
+        )
+    assert len(database.list_travels()) == 1
+
+    database.update_expenses(
+        [
+            Expense(
+                "Viajes",
+                "Hotel",
+                Decimal("130.00"),
+                date(2026, 8, 2),
+                id=first.id,
+                subcategory="Estancia",
+                travel_id=travel_id,
+            )
+        ]
+    )
+    assert database.list_travels()[0].total == Decimal("175.50")
+
+    database.delete_expenses([second.id])
+    assert database.list_travels()[0].total == Decimal("130.00")
+
+
+def test_update_travel_changes_expenses_without_reassigning_another_trip(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "update-travel.sqlite3")
+    database.initialize()
+    existing_expense = database.add(
+        Expense(
+            "Viajes", "Hotel", Decimal("80.00"), date(2026, 8, 1), subcategory="Estancia"
+        )
+    )
+    newly_selected_expense = database.add(
+        Expense(
+            "Viajes", "Tren", Decimal("45.00"), date(2026, 8, 3), subcategory="Transporte"
+        )
+    )
+    other_travel_expense = database.add(
+        Expense(
+            "Viajes", "Taxi", Decimal("15.00"), date(2026, 8, 3), subcategory="Transporte"
+        )
+    )
+    travel_id = database.create_travel(
+        "Fin de semana", date(2026, 8, 1), date(2026, 8, 2), [existing_expense.id]
+    )
+    other_travel_id = database.create_travel(
+        "Otro viaje", date(2026, 8, 3), date(2026, 8, 3), [other_travel_expense.id]
+    )
+
+    database.update_travel(
+        travel_id,
+        "Viaje actualizado",
+        date(2026, 8, 3),
+        date(2026, 8, 3),
+        [newly_selected_expense.id],
+    )
+
+    updated = database.list_travels()
+    assert updated[0].name == "Viaje actualizado"
+    assert updated[0].date_from == date(2026, 8, 3)
+    assert updated[0].date_to == date(2026, 8, 3)
+    assert updated[0].total == Decimal("45.00")
+    assert updated[1].id == other_travel_id
+    expenses_by_id = {expense.id: expense for expense in database.list_all()}
+    assert expenses_by_id[existing_expense.id].travel_id is None
+    assert expenses_by_id[newly_selected_expense.id].travel_id == travel_id
+    assert expenses_by_id[other_travel_expense.id].travel_id == other_travel_id
+    assert [expense.id for expense in database.list_unassigned_expenses()] == [
+        existing_expense.id
+    ]
+
+    with pytest.raises(ValueError, match="otro viaje"):
+        database.update_travel(
+            travel_id,
+            "Viaje actualizado",
+            date(2026, 8, 3),
+            date(2026, 8, 3),
+            [other_travel_expense.id],
+        )
+    assert database.list_travels()[0].total == Decimal("45.00")
+
+
+def test_database_migrates_existing_expenses_for_travel_association(tmp_path) -> None:
+    database_path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE expenses (
+                id INTEGER PRIMARY KEY,
+                description TEXT NOT NULL,
+                import_description TEXT,
+                expense_date TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                category_id INTEGER,
+                subcategory_id INTEGER,
+                source TEXT NOT NULL DEFAULT 'manual',
+                created_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO expenses (description, expense_date, amount) "
+            "VALUES ('Compra previa', '2026-01-01', 1000)"
+        )
+
+    database = SQLiteDatabase(database_path)
+    database.initialize()
+
+    migrated_expense = database.list_all()[0]
+    assert migrated_expense.description == "Compra previa"
+    assert migrated_expense.travel_id is None
+
 def test_update_expense_changes_fields_and_preserves_import_metadata(tmp_path) -> None:
     database = SQLiteDatabase(tmp_path / "update-expense.sqlite3")
     database.initialize()

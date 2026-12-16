@@ -16,11 +16,36 @@ from app_gestion_gastos.models import (
     ParsedCsvExpense,
     ParsedPdfTransaction,
     PendingImportItemSummary,
+    TravelExpenseSummary,
+    TravelSummary,
 )
 
 
 class ExpenseRepository(Protocol):
     def add(self, expense: Expense) -> Expense: ...
+
+    def list_travels(self) -> list[TravelSummary]: ...
+
+    def list_unassigned_expenses(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[TravelExpenseSummary]: ...
+
+    def list_travel_expenses(
+        self, travel_id: int, date_from: date, date_to: date
+    ) -> list[TravelExpenseSummary]: ...
+
+    def create_travel(
+        self, name: str, date_from: date, date_to: date, expense_ids: list[int]
+    ) -> int: ...
+
+    def update_travel(
+        self,
+        travel_id: int,
+        name: str,
+        date_from: date,
+        date_to: date,
+        expense_ids: list[int],
+    ) -> None: ...
 
     def update_expenses(self, expenses: list[Expense]) -> None: ...
 
@@ -155,6 +180,7 @@ class ExpenseService:
         amount: Decimal,
         spent_on: date,
         subcategory: str,
+        travel_id: int | None = None,
     ) -> Expense:
         subcategory = subcategory.strip()
         if not subcategory:
@@ -165,8 +191,39 @@ class ExpenseService:
             amount=amount,
             spent_on=spent_on,
             subcategory=subcategory,
+            travel_id=travel_id,
         )
         return self._repository.add(expense)
+
+    def list_travels(self) -> list[TravelSummary]:
+        return self._repository.list_travels()
+
+    def list_unassigned_expenses(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[TravelExpenseSummary]:
+        return self._repository.list_unassigned_expenses(date_from, date_to)
+
+    def list_travel_expenses(
+        self, travel_id: int, date_from: date, date_to: date
+    ) -> list[TravelExpenseSummary]:
+        return self._repository.list_travel_expenses(travel_id, date_from, date_to)
+
+    def create_travel(
+        self, name: str, date_from: date, date_to: date, expense_ids: list[int]
+    ) -> int:
+        return self._repository.create_travel(name, date_from, date_to, expense_ids)
+
+    def update_travel(
+        self,
+        travel_id: int,
+        name: str,
+        date_from: date,
+        date_to: date,
+        expense_ids: list[int],
+    ) -> None:
+        self._repository.update_travel(
+            travel_id, name, date_from, date_to, expense_ids
+        )
 
     def list_expenses(
         self,

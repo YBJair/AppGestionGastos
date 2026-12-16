@@ -16,6 +16,7 @@ class Expense:
         import_job_id: int | None = None,
         import_item_id: int | None = None,
         generic: bool = False,
+        travel_id: int | None = None,
     ) -> None:
         self.category = category
         self.description = description
@@ -26,6 +27,7 @@ class Expense:
         self.import_job_id = import_job_id
         self.import_item_id = import_item_id
         self.generic = generic
+        self.travel_id = travel_id
         self.__post_init__()
 
     def __post_init__(self) -> None:
@@ -54,6 +56,7 @@ class Expense:
             and self.import_job_id == other.import_job_id
             and self.import_item_id == other.import_item_id
             and self.generic == other.generic
+            and self.travel_id == other.travel_id
         )
 
     def __hash__(self) -> int:
@@ -68,6 +71,7 @@ class Expense:
                 self.import_job_id,
                 self.import_item_id,
                 self.generic,
+                self.travel_id,
             )
         )
 
@@ -77,7 +81,7 @@ class Expense:
             f"amount={self.amount!r}, spent_on={self.spent_on!r}, "
             f"id={self.id!r}, subcategory={self.subcategory!r}, "
             f"import_job_id={self.import_job_id!r}, import_item_id={self.import_item_id!r}, "
-            f"generic={self.generic!r})"
+            f"generic={self.generic!r}, travel_id={self.travel_id!r})"
         )
 
 
@@ -153,6 +157,24 @@ class PendingImportItemSummary:
     expense_date: date
     id: int
     generic: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TravelSummary:
+    id: int
+    name: str
+    date_from: date
+    date_to: date
+    total: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class TravelExpenseSummary:
+    id: int
+    alias: str
+    expense_date: date
+    amount: Decimal
+    travel_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

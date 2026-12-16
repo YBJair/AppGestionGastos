@@ -21,19 +21,22 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from app_gestion_gastos.filters import FilterState, FilterWidget
-from app_gestion_gastos.sortable_table import SortableTableWidget
 from rapidfuzz import fuzz, process
 
 from app_gestion_gastos.breakdown_view import ExpenseBreakdownView
 from app_gestion_gastos.chart_view import ExpenseChartView
-from app_gestion_gastos.import_views import ImportJobsView, PendingImportItemsView
-from app_gestion_gastos.models import Expense
 from app_gestion_gastos.divide_expense import DivideExpenseDialog
-from app_gestion_gastos.import_views import DuplicateImportItemsView
+from app_gestion_gastos.filters import FilterState, FilterWidget
+from app_gestion_gastos.import_views import (
+    DuplicateImportItemsView,
+    ImportJobsView,
+    PendingImportItemsView,
+)
+from app_gestion_gastos.models import Expense
 from app_gestion_gastos.services import ExpenseService
+from app_gestion_gastos.sortable_table import SortableTableWidget
 from app_gestion_gastos.text_utils import normalize_text
+from app_gestion_gastos.travel_views import TravelsView
 
 FUZZY_MATCH_THRESHOLD = 90
 
@@ -344,6 +347,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.expense_view, "Nuevo gasto")
         self.import_jobs_view = ImportJobsView(service)
         self.tabs.addTab(self.import_jobs_view, "Importaciones")
+        self.travels_view = TravelsView(service)
+        self.tabs.addTab(self.travels_view, "Viajes")
+        self.travels_view.travel_saved.connect(self.refresh)
         self.similar_import_items_view = PendingImportItemsView(service, "similar")
         self.tabs.addTab(self.similar_import_items_view, "Similares")
         self.new_import_items_view = PendingImportItemsView(service, "unknown")
@@ -416,6 +422,7 @@ class MainWindow(QMainWindow):
         self.similar_import_items_view.refresh()
         self.new_import_items_view.refresh()
         self.duplicate_import_items_view.refresh()
+        self.travels_view.refresh()
         self.tabs.setTabVisible(
             self.tabs.indexOf(self.duplicate_import_items_view),
             self.duplicate_import_items_view.items_count > 0,

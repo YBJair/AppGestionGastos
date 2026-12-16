@@ -8,6 +8,7 @@ from typing import Literal
 
 from rapidfuzz import fuzz, process
 
+from app_gestion_gastos.filters import build_where_conditions
 from app_gestion_gastos.models import (
     ChartData,
     Expense,
@@ -20,13 +21,24 @@ from app_gestion_gastos.models import (
     ParsedCsvExpense,
     ParsedPdfTransaction,
     PendingImportItemSummary,
+    TravelExpenseSummary,
+    TravelSummary,
 )
-from app_gestion_gastos.filters import build_where_conditions
 from app_gestion_gastos.text_utils import normalize_text
 
 IMPORT_MATCH_THRESHOLD = 90
 
 SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS travels (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        date_from TEXT NOT NULL,
+        date_to TEXT NOT NULL,
+        total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
+        CHECK (date_from <= date_to)
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS categories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,7 +66,8 @@ SCHEMA = (
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
         import_job_id INTEGER REFERENCES import_jobs(id) ON DELETE SET NULL,
         import_item_id INTEGER REFERENCES import_items(id) ON DELETE SET NULL,
-        generic INTEGER NOT NULL DEFAULT 0 CHECK (generic IN (0, 1))
+        generic INTEGER NOT NULL DEFAULT 0 CHECK (generic IN (0, 1)),
+        travel_id INTEGER REFERENCES travels(id) ON DELETE SET NULL
     )
     """,
     """
@@ -93,7 +106,37 @@ INDEX_SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id)",
     "CREATE INDEX IF NOT EXISTS idx_expenses_import_job ON expenses(import_job_id)",
     "CREATE INDEX IF NOT EXISTS idx_expenses_import_item ON expenses(import_item_id)",
+    "CREATE INDEX IF NOT EXISTS idx_expenses_travel ON expenses(travel_id)",
     "CREATE INDEX IF NOT EXISTS idx_import_items_job ON import_items(import_job_id)",
+)
+
+TRAVEL_TRIGGER_SCHEMA = (
+    """
+    CREATE TRIGGER IF NOT EXISTS expenses_add_to_travel_total
+    AFTER INSERT ON expenses
+    WHEN NEW.travel_id IS NOT NULL
+    BEGIN
+        UPDATE travels SET total = total + NEW.amount WHERE id = NEW.travel_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS expenses_update_travel_total
+    AFTER UPDATE OF travel_id, amount ON expenses
+    BEGIN
+        UPDATE travels SET total = total - OLD.amount
+        WHERE id = OLD.travel_id AND OLD.travel_id IS NOT NULL;
+        UPDATE travels SET total = total + NEW.amount
+        WHERE id = NEW.travel_id AND NEW.travel_id IS NOT NULL;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS expenses_remove_from_travel_total
+    AFTER DELETE ON expenses
+    WHEN OLD.travel_id IS NOT NULL
+    BEGIN
+        UPDATE travels SET total = total - OLD.amount WHERE id = OLD.travel_id;
+    END
+    """,
 )
 
 
@@ -123,6 +166,187 @@ class SQLiteDatabase:
             self._migrate(connection)
             for statement in INDEX_SCHEMA:
                 connection.execute(statement)
+            for statement in TRAVEL_TRIGGER_SCHEMA:
+                connection.execute(statement)
+
+    def list_travels(self) -> list[TravelSummary]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, name, date_from, date_to, total FROM travels "
+                "ORDER BY date_from, id"
+            ).fetchall()
+        return [
+            TravelSummary(
+                id=row["id"],
+                name=row["name"],
+                date_from=date.fromisoformat(row["date_from"]),
+                date_to=date.fromisoformat(row["date_to"]),
+                total=Decimal(row["total"]) / 100,
+            )
+            for row in rows
+        ]
+
+    def list_unassigned_expenses(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[TravelExpenseSummary]:
+        if date_from is not None and date_to is not None and date_from > date_to:
+            raise ValueError("La fecha desde no puede ser posterior a la fecha hasta.")
+        conditions = ["travel_id IS NULL"]
+        parameters: list[str] = []
+        if date_from is not None:
+            conditions.append("expense_date >= ?")
+            parameters.append(date_from.isoformat())
+        if date_to is not None:
+            conditions.append("expense_date <= ?")
+            parameters.append(date_to.isoformat())
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, description, expense_date, amount FROM expenses WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY expense_date, id",
+                parameters,
+            ).fetchall()
+        return [
+            TravelExpenseSummary(
+                id=row["id"],
+                alias=row["description"],
+                expense_date=date.fromisoformat(row["expense_date"]),
+                amount=Decimal(row["amount"]) / 100,
+            )
+            for row in rows
+        ]
+
+    def list_travel_expenses(
+        self, travel_id: int, date_from: date, date_to: date
+    ) -> list[TravelExpenseSummary]:
+        if date_from > date_to:
+            raise ValueError("La fecha desde no puede ser posterior a la fecha hasta.")
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT id, description, expense_date, amount, travel_id
+                FROM expenses
+                WHERE travel_id = ?
+                    OR (
+                        travel_id IS NULL
+                        AND expense_date BETWEEN ? AND ?
+                    )
+                ORDER BY expense_date, id
+                """,
+                (travel_id, date_from.isoformat(), date_to.isoformat()),
+            ).fetchall()
+        return [
+            TravelExpenseSummary(
+                id=row["id"],
+                alias=row["description"],
+                expense_date=date.fromisoformat(row["expense_date"]),
+                amount=Decimal(row["amount"]) / 100,
+                travel_id=row["travel_id"],
+            )
+            for row in rows
+        ]
+
+    def create_travel(
+        self, name: str, date_from: date, date_to: date, expense_ids: list[int]
+    ) -> int:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("El nombre del viaje es obligatorio.")
+        if date_from > date_to:
+            raise ValueError("La fecha desde no puede ser posterior a la fecha hasta.")
+        unique_ids = list(dict.fromkeys(expense_ids))
+        with self.connect() as connection:
+            if unique_ids:
+                placeholders = ", ".join("?" for _ in unique_ids)
+                eligible = connection.execute(
+                    "SELECT id FROM expenses WHERE travel_id IS NULL "
+                    "AND expense_date BETWEEN ? AND ? "
+                    f"AND id IN ({placeholders})",
+                    (date_from.isoformat(), date_to.isoformat(), *unique_ids),
+                ).fetchall()
+                if len(eligible) != len(unique_ids):
+                    raise ValueError(
+                        "Uno o varios gastos ya están asociados a un viaje "
+                        "o no pertenecen al rango de fechas."
+                    )
+
+            cursor = connection.execute(
+                "INSERT INTO travels (name, date_from, date_to) VALUES (?, ?, ?)",
+                (clean_name, date_from.isoformat(), date_to.isoformat()),
+            )
+            travel_id = cursor.lastrowid
+            if unique_ids:
+                placeholders = ", ".join("?" for _ in unique_ids)
+                connection.execute(
+                    f"UPDATE expenses SET travel_id = ? WHERE id IN ({placeholders})",
+                    (travel_id, *unique_ids),
+                )
+        return travel_id
+
+    def update_travel(
+        self,
+        travel_id: int,
+        name: str,
+        date_from: date,
+        date_to: date,
+        expense_ids: list[int],
+    ) -> None:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("El nombre del viaje es obligatorio.")
+        if date_from > date_to:
+            raise ValueError("La fecha desde no puede ser posterior a la fecha hasta.")
+        unique_ids = list(dict.fromkeys(expense_ids))
+        with self.connect() as connection:
+            travel = connection.execute(
+                "SELECT id FROM travels WHERE id = ?", (travel_id,)
+            ).fetchone()
+            if travel is None:
+                raise ValueError(f"No existe el viaje {travel_id}.")
+
+            if unique_ids:
+                placeholders = ", ".join("?" for _ in unique_ids)
+                eligible = connection.execute(
+                    "SELECT id FROM expenses WHERE "
+                    "(travel_id = ? OR (travel_id IS NULL AND expense_date BETWEEN ? AND ?)) "
+                    f"AND id IN ({placeholders})",
+                    (
+                        travel_id,
+                        date_from.isoformat(),
+                        date_to.isoformat(),
+                        *unique_ids,
+                    ),
+                ).fetchall()
+                if len(eligible) != len(unique_ids):
+                    raise ValueError(
+                        "Uno o varios gastos ya pertenecen a otro viaje "
+                        "o no están disponibles en el rango de fechas."
+                    )
+
+            connection.execute(
+                "UPDATE travels SET name = ?, date_from = ?, date_to = ? WHERE id = ?",
+                (clean_name, date_from.isoformat(), date_to.isoformat(), travel_id),
+            )
+
+            if unique_ids:
+                placeholders = ", ".join("?" for _ in unique_ids)
+                connection.execute(
+                    "UPDATE expenses SET travel_id = NULL "
+                    "WHERE travel_id = ? AND id NOT IN ("
+                    + placeholders
+                    + ")",
+                    (travel_id, *unique_ids),
+                )
+                connection.execute(
+                    "UPDATE expenses SET travel_id = ? "
+                    f"WHERE travel_id IS NULL AND id IN ({placeholders})",
+                    (travel_id, *unique_ids),
+                )
+            else:
+                connection.execute(
+                    "UPDATE expenses SET travel_id = NULL WHERE travel_id = ?",
+                    (travel_id,),
+                )
 
     def list_categories(self) -> list[str]:
         with self.connect() as connection:
@@ -956,6 +1180,11 @@ class SQLiteDatabase:
                 "ALTER TABLE expenses ADD COLUMN generic INTEGER NOT NULL DEFAULT 0 "
                 "CHECK (generic IN (0, 1))"
             )
+        if "travel_id" not in expense_columns:
+            connection.execute(
+                "ALTER TABLE expenses ADD COLUMN travel_id INTEGER "
+                "REFERENCES travels(id) ON DELETE SET NULL"
+            )
 
         import_items_row = connection.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'import_items'"
@@ -1055,9 +1284,9 @@ class SQLiteDatabase:
                 """
                 INSERT INTO expenses (
                     description, expense_date, amount, category_id, subcategory_id, source,
-                    generic
+                    generic, travel_id
                 )
-                VALUES (?, ?, ?, ?, ?, 'manual', ?)
+                VALUES (?, ?, ?, ?, ?, 'manual', ?, ?)
                 """,
                 (
                     expense.description,
@@ -1066,6 +1295,7 @@ class SQLiteDatabase:
                     category_id,
                     subcategory_id,
                     int(expense.generic),
+                    expense.travel_id,
                 ),
             )
             expense_id = cursor.lastrowid
@@ -1077,6 +1307,7 @@ class SQLiteDatabase:
             spent_on=expense.spent_on,
             subcategory=expense.subcategory,
             generic=expense.generic,
+            travel_id=expense.travel_id,
         )
 
     def update_expenses(self, expenses: list[Expense]) -> None:
@@ -1161,7 +1392,8 @@ class SQLiteDatabase:
                 "SELECT expenses.id, categories.name AS category, "
                 "subcategories.name AS subcategory, "
                 "expenses.description, expenses.amount, expenses.expense_date, "
-                "expenses.import_job_id, expenses.import_item_id, expenses.generic "
+                "expenses.import_job_id, expenses.import_item_id, expenses.generic, "
+                "expenses.travel_id "
                 "FROM expenses LEFT JOIN categories ON categories.id = expenses.category_id "
                 "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id"
             )
@@ -1183,6 +1415,7 @@ class SQLiteDatabase:
                 import_job_id=row["import_job_id"],
                 import_item_id=row["import_item_id"],
                 generic=bool(row["generic"]),
+                travel_id=row["travel_id"],
             )
             for row in rows
         ]
@@ -1395,7 +1628,8 @@ class SQLiteDatabase:
                 "SELECT expenses.id, COALESCE(categories.name, 'Sin categoria') AS category, "
                 "COALESCE(subcategories.name, 'Sin subcategoria') AS subcategory, "
                 "expenses.description, expenses.amount, expenses.expense_date, "
-                "expenses.import_job_id, expenses.import_item_id, expenses.generic "
+                "expenses.import_job_id, expenses.import_item_id, expenses.generic, "
+                "expenses.travel_id "
                 "FROM expenses "
                 "LEFT JOIN categories ON categories.id = expenses.category_id "
                 "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id "
@@ -1414,6 +1648,7 @@ class SQLiteDatabase:
                 import_job_id=row["import_job_id"],
                 import_item_id=row["import_item_id"],
                 generic=bool(row["generic"]),
+                travel_id=row["travel_id"],
             )
             for row in rows
         ]

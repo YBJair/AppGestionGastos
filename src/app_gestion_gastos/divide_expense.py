@@ -326,6 +326,7 @@ class DivideExpenseDialog(QDialog):
                 amount=row_amount,
                 spent_on=row_date,
                 subcategory=subcategory,
+                travel_id=self._expense.travel_id,
             )
 
         self.accept()

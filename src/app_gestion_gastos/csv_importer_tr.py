@@ -109,8 +109,6 @@ def parse_expense_csv_tr(path: str | Path) -> list[ParsedCsvExpense]:
         parsed_rows.append(
             ParsedCsvExpense(
                 expense_date=expense_date,
-                category=None,
-                subcategory=None,
                 amount_cents=amount_cents,
                 note=description,
                 normalized_description=normalized_description,

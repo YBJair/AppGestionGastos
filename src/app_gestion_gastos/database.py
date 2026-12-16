@@ -146,6 +146,37 @@ class SQLiteDatabase:
                 for row in rows
             ]
 
+    def list_import_items(self) -> list[ImportItemSummary]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT\n"
+                "    import_items.id,\n"
+                "    import_items.raw_description,\n"
+                "    import_items.user_description,\n"
+                "    import_items.amount,\n"
+                "    categories.name AS category,\n"
+                "    subcategories.name AS subcategory,\n"
+                "    import_items.expense_date,\n"
+                "    import_items.status\n"
+                "FROM import_items\n"
+                "LEFT JOIN categories ON categories.id = import_items.category_id\n"
+                "LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id\n"
+                "ORDER BY import_items.id DESC"
+            )
+            return [
+                ImportItemSummary(
+                    id=row["id"],
+                    raw_description=row["raw_description"],
+                    user_description=row["user_description"],
+                    amount=Decimal(row["amount"]) / 100,
+                    category=row["category"],
+                    subcategory=row["subcategory"],
+                    expense_date=date.fromisoformat(row["expense_date"]),
+                    status=row["status"],
+                )
+                for row in rows
+            ]
+
     def list_import_items_for_job(self, import_job_id: int) -> list[ImportItemSummary]:
         with self.connect() as connection:
             rows = connection.execute(
@@ -405,46 +436,15 @@ class SQLiteDatabase:
                 (Path(filename).name,),
             )
             import_job_id = job_cursor.lastrowid
-            categories = {
-                row["name"].strip().casefold(): (row["id"], row["name"])
-                for row in connection.execute("SELECT id, name FROM categories")
-            }
-            subcategories = {
-                (row["category_id"], row["name"].strip().casefold()): (
-                    row["id"],
-                    row["name"],
-                )
-                for row in connection.execute("SELECT id, category_id, name FROM subcategories")
-            }
 
             for row in rows:
-                category_key = row.category.casefold()
-                category = categories.get(category_key)
-                if category is None:
-                    category_id = connection.execute(
-                        "INSERT INTO categories (name) VALUES (?)", (row.category,)
-                    ).lastrowid
-                    categories[category_key] = (category_id, row.category)
-                else:
-                    category_id = category[0]
-
-                subcategory_key = (category_id, row.subcategory.casefold())
-                subcategory = subcategories.get(subcategory_key)
-                if subcategory is None:
-                    subcategory_id = connection.execute(
-                        "INSERT INTO subcategories (category_id, name) VALUES (?, ?)",
-                        (category_id, row.subcategory),
-                    ).lastrowid
-                    subcategories[subcategory_key] = (subcategory_id, row.subcategory)
-                else:
-                    subcategory_id = subcategory[0]
-
+                normalized_description = row.normalized_description
                 existing = connection.execute(
                     """
                     SELECT id FROM import_items
                     WHERE raw_description = ?
-                      AND amount = ?
-                      AND expense_date = ?
+                    AND amount = ?
+                    AND expense_date = ?
                     """,
                     (row.note.strip(), row.amount_cents, row.expense_date.isoformat()),
                 ).fetchone()
@@ -469,45 +469,57 @@ class SQLiteDatabase:
                     )
                     self._refresh_import_job_status(connection, import_job_id)
                     continue
+                classification = self._classify_import_description(
+                    connection, normalized_description
+                )
                 item_id = connection.execute(
                     """
                     INSERT INTO import_items (
                         import_job_id, raw_description, user_description,
                         normalized_description, amount, expense_date, category_id,
-                        subcategory_id, classification, status
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'identical', 'accepted')
+                        subcategory_id, classification, status, generic, mcc_code
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         import_job_id,
-                        row.note,
-                        row.note,
-                        row.normalized_description,
+                        row.note.strip(),
+                        classification.user_description,
+                        normalized_description,
                         row.amount_cents,
                         row.expense_date.isoformat(),
-                        category_id,
-                        subcategory_id,
+                        classification.category_id,
+                        classification.subcategory_id,
+                        classification.classification,
+                        classification.status,
+                        int(classification.generic),
+                        row.mcc_code,
                     ),
                 ).lastrowid
-                connection.execute(
-                    """
-                    INSERT INTO expenses (
-                        description, import_description, expense_date, amount,
-                        category_id, subcategory_id, source, import_job_id, import_item_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'import', ?, ?)
-                    """,
-                    (
-                        row.note,
-                        row.normalized_description,
-                        row.expense_date.isoformat(),
-                        row.amount_cents,
-                        category_id,
-                        subcategory_id,
-                        import_job_id,
-                        item_id,
-                    ),
-                )
+                if classification.create_expense:
+                    connection.execute(
+                        """
+                        INSERT INTO expenses (
+                            description, import_description, expense_date, amount,
+                            category_id, subcategory_id, source, import_job_id, import_item_id,
+                            generic
+                        ) VALUES (?, ?, ?, ?, ?, ?, 'import', ?, ?, ?)
+                        """,
+                        (
+                            classification.user_description,
+                            normalized_description,
+                            row.expense_date.isoformat(),
+                            row.amount_cents,
+                            classification.category_id,
+                            classification.subcategory_id,
+                            import_job_id,
+                            item_id,
+                            int(classification.generic),
+                        ),
+                    )
             self._refresh_import_job_status(connection, import_job_id)
         return import_job_id, len(rows)
+
+
 
     def import_pdf_expenses(
         self, filename: str, rows: list[ParsedPdfTransaction]

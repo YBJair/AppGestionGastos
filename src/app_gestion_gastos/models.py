@@ -4,20 +4,32 @@ from decimal import Decimal
 from typing import Literal
 
 
-@dataclass(frozen=True, slots=True)
 class Expense:
-    category: str
-    description: str
-    amount: Decimal
-    spent_on: date
-    id: int | None = None
-    subcategory: str | None = None
-    import_job_id: int | None = None
-    import_item_id: int | None = None
-    generic: bool = False
+    def __init__(
+        self,
+        category: str | None = None,
+        description: str = "",
+        amount: Decimal = Decimal("0"),
+        spent_on: date | None = None,
+        id: int | None = None,
+        subcategory: str | None = None,
+        import_job_id: int | None = None,
+        import_item_id: int | None = None,
+        generic: bool = False,
+    ) -> None:
+        self.category = category
+        self.description = description
+        self.amount = amount
+        self.spent_on = spent_on
+        self.id = id
+        self.subcategory = subcategory
+        self.import_job_id = import_job_id
+        self.import_item_id = import_item_id
+        self.generic = generic
+        self.__post_init__()
 
     def __post_init__(self) -> None:
-        if not self.category.strip():
+        if self.category is not None and not self.category.strip():
             raise ValueError("La categoria es obligatoria.")
         if self.subcategory is not None and not self.subcategory.strip():
             raise ValueError("La subcategoria no puede estar vacia.")
@@ -28,6 +40,45 @@ class Expense:
         amount_cents = self.amount * 100
         if amount_cents != amount_cents.to_integral_value():
             raise ValueError("El importe no puede tener mas de dos decimales.")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Expense):
+            return NotImplemented
+        return (
+            self.id == other.id
+            and self.category == other.category
+            and self.description == other.description
+            and self.amount == other.amount
+            and self.spent_on == other.spent_on
+            and self.subcategory == other.subcategory
+            and self.import_job_id == other.import_job_id
+            and self.import_item_id == other.import_item_id
+            and self.generic == other.generic
+        )
+
+    def __hash__(self) -> int:
+        return hash(
+            (
+                self.id,
+                self.category,
+                self.description,
+                self.amount,
+                self.spent_on,
+                self.subcategory,
+                self.import_job_id,
+                self.import_item_id,
+                self.generic,
+            )
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"Expense(category={self.category!r}, description={self.description!r}, "
+            f"amount={self.amount!r}, spent_on={self.spent_on!r}, "
+            f"id={self.id!r}, subcategory={self.subcategory!r}, "
+            f"import_job_id={self.import_job_id!r}, import_item_id={self.import_item_id!r}, "
+            f"generic={self.generic!r})"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,11 +158,11 @@ class PendingImportItemSummary:
 @dataclass(frozen=True, slots=True)
 class ParsedCsvExpense:
     expense_date: date
-    category: str
-    subcategory: str
     amount_cents: int
     note: str
     normalized_description: str
+    category: str | None = None
+    subcategory: str | None = None
     mcc_code: str | None = None
 
 

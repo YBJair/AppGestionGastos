@@ -78,6 +78,35 @@ def test_edit_marks_row_and_only_persists_after_confirmation(tmp_path) -> None:
     application.processEvents()
 
 
+def test_amount_column_sorts_expenses_numerically(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    expenses = [
+        Expense(
+            "Hogar", "Cien", Decimal("100.00"), date(2026, 10, 1), subcategory="General"
+        ),
+        Expense(
+            "Hogar", "Nueve", Decimal("9.00"), date(2026, 10, 2), subcategory="General"
+        ),
+        Expense(
+            "Hogar", "Veinte", Decimal("20.00"), date(2026, 10, 3), subcategory="General"
+        ),
+    ]
+    _, window = _create_window(tmp_path, expenses)
+
+    window.table.horizontalHeader().sectionClicked.emit(2)
+    assert [
+        window.table.item(row, 2).data(Qt.ItemDataRole.UserRole)
+        for row in range(window.table.rowCount())
+    ] == [Decimal("9.00"), Decimal("20.00"), Decimal("100.00")]
+
+    window.table.horizontalHeader().sectionClicked.emit(2)
+    assert [
+        window.table.item(row, 2).data(Qt.ItemDataRole.UserRole)
+        for row in range(window.table.rowCount())
+    ] == [Decimal("100.00"), Decimal("20.00"), Decimal("9.00")]
+    application.processEvents()
+
+
 def test_delete_cancel_preserves_checks_and_confirm_deletes_only_checked(tmp_path) -> None:
     application = QApplication.instance() or QApplication([])
     database, window = _create_window(

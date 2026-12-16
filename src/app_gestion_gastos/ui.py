@@ -34,7 +34,7 @@ from app_gestion_gastos.import_views import (
 )
 from app_gestion_gastos.models import Expense
 from app_gestion_gastos.services import ExpenseService
-from app_gestion_gastos.sortable_table import SortableTableWidget
+from app_gestion_gastos.sortable_table import SortableTableWidget, SortableTableWidgetItem
 from app_gestion_gastos.text_utils import normalize_text
 from app_gestion_gastos.travel_views import TravelsView
 
@@ -385,7 +385,8 @@ class MainWindow(QMainWindow):
                 expense.subcategory or "",
             )
             for column_index, value in enumerate(values):
-                item = QTableWidgetItem(value)
+                item_class = SortableTableWidgetItem if column_index == 2 else QTableWidgetItem
+                item = item_class(value)
                 if column_index == 0:
                     item.setData(Qt.ItemDataRole.UserRole, expense.spent_on)
                 elif column_index == 2:

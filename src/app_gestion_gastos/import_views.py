@@ -1,8 +1,7 @@
 import sqlite3
 from decimal import Decimal
 
-from PySide6.QtCore import Signal
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -22,14 +21,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app_gestion_gastos.filters import FilterState, FilterWidget
-from app_gestion_gastos.sortable_table import SortableTableWidget
-
 from app_gestion_gastos.csv_importer import CsvImportError
 from app_gestion_gastos.csv_importer_tr import parse_expense_csv_tr
-from app_gestion_gastos.pdf_importer import PdfImportError
+from app_gestion_gastos.filters import FilterState, FilterWidget
 from app_gestion_gastos.models import ImportItemSummary, ImportJobSummary
+from app_gestion_gastos.pdf_importer import PdfImportError
 from app_gestion_gastos.services import ExpenseService
+from app_gestion_gastos.sortable_table import (
+    SortableTableWidget,
+    SortableTableWidgetItem,
+)
 
 
 class ImportJobsView(QWidget):
@@ -296,7 +297,8 @@ class DuplicateImportItemsView(QWidget):
                 item.expense_date.isoformat(),
             )
             for column_index, value in enumerate(values):
-                cell = QTableWidgetItem(value)
+                item_class = SortableTableWidgetItem if column_index == 2 else QTableWidgetItem
+                cell = item_class(value)
                 cell.setFlags(
                     Qt.ItemFlag.ItemIsEnabled
                     | Qt.ItemFlag.ItemIsSelectable
@@ -484,8 +486,11 @@ class ImportItemsPopup(QDialog):
                 item.status,
             )
             for column_index, value in enumerate(values):
-                cell = QTableWidgetItem(value)
+                item_class = SortableTableWidgetItem if column_index == 2 else QTableWidgetItem
+                cell = item_class(value)
                 cell.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                if column_index == 2:
+                    cell.setData(Qt.ItemDataRole.UserRole, item.amount)
                 self.table.setItem(row_index, column_index, cell)
 
     import_completed = Signal()
@@ -564,7 +569,8 @@ class PendingImportItemsView(QWidget):
                 item.expense_date.isoformat(),
             )
             for column_index, value in enumerate(values):
-                cell = QTableWidgetItem(value)
+                item_class = SortableTableWidgetItem if column_index == 2 else QTableWidgetItem
+                cell = item_class(value)
                 cell.setFlags(
                     Qt.ItemFlag.ItemIsEnabled
                     | Qt.ItemFlag.ItemIsSelectable

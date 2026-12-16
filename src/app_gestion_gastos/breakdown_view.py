@@ -179,7 +179,7 @@ class ExpenseBreakdownView(QWidget):
             item.setExpanded(False)
         for key, item in category_items.items():
             item.setText(1, self._format_amount(category_totals[key]))
-            item.setExpanded(True)
+            item.setExpanded(False)
 
     @staticmethod
     def _format_amount(amount: Decimal) -> str:

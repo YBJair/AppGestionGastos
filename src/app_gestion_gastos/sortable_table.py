@@ -41,20 +41,16 @@ class SortableTableWidget(QTableWidget):
             return
         self.sortItems(self._sort_column, self._sort_order)
 
-    def lessThan(self, item1: QTableWidgetItem, item2: QTableWidgetItem) -> bool:
-        v1 = item1.data(Qt.ItemDataRole.UserRole)
-        v2 = item2.data(Qt.ItemDataRole.UserRole)
 
-        if v1 is not None and v2 is not None:
-            if isinstance(v1, (Decimal, int, float, date, datetime)) and isinstance(
-                v2, (Decimal, int, float, date, datetime)
-            ):
-                if self._sort_order == Qt.SortOrder.AscendingOrder:
-                    return v1 < v2
-                return v1 > v2
+class SortableTableWidgetItem(QTableWidgetItem):
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        value = self.data(Qt.ItemDataRole.UserRole)
+        other_value = other.data(Qt.ItemDataRole.UserRole)
 
-        text1 = item1.data(Qt.ItemDataRole.DisplayRole) or ""
-        text2 = item2.data(Qt.ItemDataRole.DisplayRole) or ""
-        if self._sort_order == Qt.SortOrder.AscendingOrder:
-            return str(text1) < str(text2)
-        return str(text1) > str(text2)
+        sortable_types = (Decimal, int, float, date, datetime)
+        if isinstance(value, sortable_types) and isinstance(other_value, sortable_types):
+            return value < other_value
+
+        text = self.data(Qt.ItemDataRole.DisplayRole) or ""
+        other_text = other.data(Qt.ItemDataRole.DisplayRole) or ""
+        return str(text) < str(other_text)

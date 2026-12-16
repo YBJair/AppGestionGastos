@@ -52,6 +52,9 @@ def test_breakdown_view_groups_month_category_and_subcategory(tmp_path) -> None:
     assert month_item.text(0) == "feb 2026"
     assert month_item.text(1) == "266,65 €"
     assert month_item.childCount() == 2
+    assert not month_item.isExpanded()
+    assert not month_item.child(0).isExpanded()
+    assert not month_item.child(1).isExpanded()
     assert view.total_label.text() == "Total: 266,65 €"
 
     view.period_tabs.setCurrentIndex(1)

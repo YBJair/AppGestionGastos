@@ -310,14 +310,18 @@ class MainWindow(QMainWindow):
         self._loading_table = False
         self.table.itemChanged.connect(self._expense_cell_changed)
 
-        self.filter_widget = FilterWidget(service, include_date_filters=True)
-        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget = FilterWidget(
+            service, include_date_filters=True, include_amount_filters=True
+        )
+        self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
 
         self.categories_filter: list[str] = []
         self.subcategories_filter: list[str] = []
         self.date_from_filter: date | None = None
         self.date_to_filter: date | None = None
+        self.amount_from_filter: Decimal | None = None
+        self.amount_to_filter: Decimal | None = None
 
         self.apply_changes_button = QPushButton("Aplicar")
         self.apply_changes_button.clicked.connect(self._apply_selected_changes)
@@ -373,6 +377,8 @@ class MainWindow(QMainWindow):
             self.subcategories_filter,
             self.date_from_filter,
             self.date_to_filter,
+            self.amount_from_filter,
+            self.amount_to_filter,
         )
         self._loading_table = True
         self.table.setRowCount(len(expenses))
@@ -445,19 +451,13 @@ class MainWindow(QMainWindow):
             if self.table.item(row, 6).checkState() == Qt.CheckState.Checked
         ]
 
-    def _on_filters_applied(self, state: FilterState) -> None:
-        new_categories = list(state.categories)
-        new_subcategories = list(state.subcategories)
-        for cat in new_categories:
-            if cat not in self.categories_filter:
-                self.categories_filter.append(cat)
-        for sub in new_subcategories:
-            if sub not in self.subcategories_filter:
-                self.subcategories_filter.append(sub)
-        if state.date_from is not None:
-            self.date_from_filter = state.date_from
-        if state.date_to is not None:
-            self.date_to_filter = state.date_to
+    def _on_filters_changed(self, state: FilterState) -> None:
+        self.categories_filter = list(state.categories)
+        self.subcategories_filter = list(state.subcategories)
+        self.date_from_filter = state.date_from
+        self.date_to_filter = state.date_to
+        self.amount_from_filter = state.amount_from
+        self.amount_to_filter = state.amount_to
         self.refresh()
 
     def _delete_selected_expenses(self) -> None:

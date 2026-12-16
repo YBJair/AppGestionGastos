@@ -44,7 +44,7 @@ class ExpenseBreakdownView(QWidget):
         self._service = service
         self.period_tabs = QTabWidget()
         self.filter_widget = FilterWidget(service)
-        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
         self.categories_filter: list[str] = []
         self.subcategories_filter: list[str] = []
@@ -107,15 +107,9 @@ class ExpenseBreakdownView(QWidget):
     def refresh(self) -> None:
         self._generate()
 
-    def _on_filters_applied(self, state: FilterState) -> None:
-        new_categories = list(state.categories)
-        new_subcategories = list(state.subcategories)
-        for cat in new_categories:
-            if cat not in self.categories_filter:
-                self.categories_filter.append(cat)
-        for sub in new_subcategories:
-            if sub not in self.subcategories_filter:
-                self.subcategories_filter.append(sub)
+    def _on_filters_changed(self, state: FilterState) -> None:
+        self.categories_filter = list(state.categories)
+        self.subcategories_filter = list(state.subcategories)
         self._generate()
 
     def _generate(self) -> None:

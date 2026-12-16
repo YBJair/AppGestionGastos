@@ -233,9 +233,11 @@ class DuplicateImportItemsView(QWidget):
         self._service = service
         self.categories_filter: list[str] = []
         self.subcategories_filter: list[str] = []
+        self.amount_from_filter: Decimal | None = None
+        self.amount_to_filter: Decimal | None = None
 
-        self.filter_widget = FilterWidget(service)
-        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget = FilterWidget(service, include_amount_filters=True)
+        self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
 
         self.table = SortableTableWidget(0, 8)
@@ -269,15 +271,11 @@ class DuplicateImportItemsView(QWidget):
         layout.addWidget(self.table)
         self.refresh()
 
-    def _on_filters_applied(self, state: FilterState) -> None:
-        new_categories = list(state.categories)
-        new_subcategories = list(state.subcategories)
-        for cat in new_categories:
-            if cat not in self.categories_filter:
-                self.categories_filter.append(cat)
-        for sub in new_subcategories:
-            if sub not in self.subcategories_filter:
-                self.subcategories_filter.append(sub)
+    def _on_filters_changed(self, state: FilterState) -> None:
+        self.categories_filter = list(state.categories)
+        self.subcategories_filter = list(state.subcategories)
+        self.amount_from_filter = state.amount_from
+        self.amount_to_filter = state.amount_to
         self.refresh()
 
     def refresh(self) -> None:
@@ -285,6 +283,8 @@ class DuplicateImportItemsView(QWidget):
         items = self._service.list_duplicated_import_items(
             self.categories_filter,
             self.subcategories_filter,
+            self.amount_from_filter,
+            self.amount_to_filter,
         )
         self.table.setRowCount(len(items))
         for row_index, item in enumerate(items):
@@ -377,6 +377,8 @@ class DuplicateImportItemsView(QWidget):
         items = self._service.list_duplicated_import_items(
             self.categories_filter,
             self.subcategories_filter,
+            self.amount_from_filter,
+            self.amount_to_filter,
         )
         if not items:
             return
@@ -509,9 +511,11 @@ class PendingImportItemsView(QWidget):
         self._classification = classification
         self.categories_filter: list[str] = []
         self.subcategories_filter: list[str] = []
+        self.amount_from_filter: Decimal | None = None
+        self.amount_to_filter: Decimal | None = None
 
-        self.filter_widget = FilterWidget(service)
-        self.filter_widget.filters_applied.connect(self._on_filters_applied)
+        self.filter_widget = FilterWidget(service, include_amount_filters=True)
+        self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
 
         self.table = SortableTableWidget(0, 8)
@@ -540,15 +544,11 @@ class PendingImportItemsView(QWidget):
         layout.addWidget(self.table)
         self.refresh()
 
-    def _on_filters_applied(self, state: FilterState) -> None:
-        new_categories = list(state.categories)
-        new_subcategories = list(state.subcategories)
-        for cat in new_categories:
-            if cat not in self.categories_filter:
-                self.categories_filter.append(cat)
-        for sub in new_subcategories:
-            if sub not in self.subcategories_filter:
-                self.subcategories_filter.append(sub)
+    def _on_filters_changed(self, state: FilterState) -> None:
+        self.categories_filter = list(state.categories)
+        self.subcategories_filter = list(state.subcategories)
+        self.amount_from_filter = state.amount_from
+        self.amount_to_filter = state.amount_to
         self.refresh()
 
     def refresh(self) -> None:
@@ -557,6 +557,8 @@ class PendingImportItemsView(QWidget):
             self._classification,
             self.categories_filter,
             self.subcategories_filter,
+            self.amount_from_filter,
+            self.amount_to_filter,
         )
         self.table.setRowCount(len(items))
         for row_index, item in enumerate(items):

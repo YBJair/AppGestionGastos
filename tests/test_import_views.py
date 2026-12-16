@@ -36,6 +36,7 @@ def _insert_item(
     status: str,
     category_id: int | None = None,
     subcategory_id: int | None = None,
+    amount_cents: int = 2599,
 ) -> None:
     with database.connect() as connection:
         connection.execute(
@@ -43,11 +44,12 @@ def _insert_item(
             INSERT INTO import_items (
                 import_job_id, raw_description, user_description, normalized_description,
                 amount, expense_date, category_id, subcategory_id, classification, status
-            ) VALUES (?, ?, 'Compra familiar', 'compra familiar', 2599, '2026-10-20', ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Compra familiar', 'compra familiar', ?, '2026-10-20', ?, ?, ?, ?)
             """,
             (
                 job_id,
                 raw_description,
+                amount_cents,
                 category_id,
                 subcategory_id,
                 classification,
@@ -73,6 +75,67 @@ def test_import_queries_sort_jobs_and_filter_pending_items(tmp_path) -> None:
     assert [job.filename for job in jobs] == ["extracto.pdf", "enero.csv"]
     assert [item.raw_description for item in similar_items] == ["Cargo parecido"]
     assert [item.raw_description for item in unknown_items] == ["Cargo nuevo"]
+
+
+def test_import_item_queries_filter_by_category_and_subcategory(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "import-item-filtering.sqlite3")
+    database.initialize()
+    job_id = _insert_job(database, "extracto.csv", "csv", "2026-10-20T12:30:00Z")
+    with database.connect() as connection:
+        category_id = connection.execute(
+            "INSERT INTO categories (name) VALUES (?)", ("Hogar",)
+        ).lastrowid
+        subcategory_id = connection.execute(
+            "INSERT INTO subcategories (category_id, name) VALUES (?, ?)",
+            (category_id, "General"),
+        ).lastrowid
+
+    _insert_item(
+        database, job_id, "Nueva pendiente", "unknown", "pending", category_id, subcategory_id
+    )
+    _insert_item(
+        database,
+        job_id,
+        "Otra pendiente",
+        "unknown",
+        "pending",
+        category_id,
+        subcategory_id,
+        5000,
+    )
+    _insert_item(
+        database, job_id, "Duplicada", "unknown", "duplicated", category_id, subcategory_id
+    )
+    _insert_item(
+        database,
+        job_id,
+        "Otra duplicada",
+        "unknown",
+        "duplicated",
+        category_id,
+        subcategory_id,
+        5000,
+    )
+
+    pending = database.list_pending_import_items(
+        "unknown", ["Hogar"], ["General"], Decimal("25.99"), Decimal("25.99")
+    )
+    duplicated = database.list_duplicated_import_items(
+        ["Hogar"], ["General"], Decimal("25.99"), Decimal("25.99")
+    )
+
+    assert [item.raw_description for item in pending] == ["Nueva pendiente"]
+    assert [item.raw_description for item in duplicated] == ["Duplicada"]
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    view.filter_widget.filter_category_input.setEditText("Hogar")
+    view.filter_widget.apply_button.click()
+    view.filter_widget.amount_from_input.setText("25.99")
+    view.filter_widget.amount_to_input.setText("25.99")
+    view.filter_widget.apply_amount_button.click()
+    assert view.table.rowCount() == 1
+    application.processEvents()
 
 
 def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path) -> None:

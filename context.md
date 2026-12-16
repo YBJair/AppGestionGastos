@@ -62,8 +62,11 @@ Cada línea importada (`import_item`) se clasifica al importar:
 - Vista "Gráfico": barras por período (año/mes/semana), opcional desglose por categoría.
 
 ### 5. Filtros
-- Cada vista (Gastos, Gráfico, Desglose, Similares, Nuevas) tiene su propio filtro de categoría/subcategoría con autocompletado.
-- Los filtros se acumulan (múltiples categorías) y se aplican con botón "Aplicar".
+- Cada vista filtrable tiene filtros independientes de categoría/subcategoría con autocompletado; los filtros aplicados se muestran en cajas eliminables.
+- Categoría/subcategoría, fecha e importe se aplican de forma independiente con su propio botón.
+- Los filtros se acumulan (múltiples categorías como alternativas).
+- Vistas Gastos, Similares, Nuevas y Duplicados permiten filtrar por rango inclusivo de importe.
+- Los campos de importe empiezan vacíos; al introducir un mínimo, el máximo se completa con el mismo valor si estaba vacío.
 - Vista Gastos también tiene filtro de fecha desde/hasta (inicial: 1 de enero a fecha actual).
 
 ### 6. División de gastos

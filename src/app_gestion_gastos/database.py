@@ -444,6 +444,8 @@ class SQLiteDatabase:
         classification: Literal["similar", "unknown"],
         categories: list[str] | None = None,
         subcategories: list[str] | None = None,
+        amount_from: Decimal | None = None,
+        amount_to: Decimal | None = None,
     ) -> list[PendingImportItemSummary]:
         with self.connect() as connection:
             query = """
@@ -463,10 +465,14 @@ class SQLiteDatabase:
             """
             params: list[object] = [classification]
             filter_sql, filter_params = build_where_conditions(
-                categories, subcategories
+                categories,
+                subcategories,
+                amount_from=amount_from,
+                amount_to=amount_to,
+                amount_column="import_items.amount",
             )
             if filter_sql:
-                query += filter_sql
+                query += " AND " + filter_sql
                 params.extend(filter_params)
             query += " ORDER BY import_items.id DESC"
             rows = connection.execute(query, tuple(params)).fetchall()
@@ -488,6 +494,8 @@ class SQLiteDatabase:
         self,
         categories: list[str] | None = None,
         subcategories: list[str] | None = None,
+        amount_from: Decimal | None = None,
+        amount_to: Decimal | None = None,
     ) -> list[PendingImportItemSummary]:
         with self.connect() as connection:
             query = """
@@ -507,10 +515,14 @@ class SQLiteDatabase:
             """
             params: list[object] = []
             filter_sql, filter_params = build_where_conditions(
-                categories, subcategories
+                categories,
+                subcategories,
+                amount_from=amount_from,
+                amount_to=amount_to,
+                amount_column="import_items.amount",
             )
             if filter_sql:
-                query += filter_sql
+                query += " AND " + filter_sql
                 params.extend(filter_params)
             query += " ORDER BY import_items.id DESC"
             rows = connection.execute(query, tuple(params)).fetchall()
@@ -1386,6 +1398,8 @@ class SQLiteDatabase:
         subcategories: list[str] | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
+        amount_from: Decimal | None = None,
+        amount_to: Decimal | None = None,
     ) -> list[Expense]:
         with self.connect() as connection:
             query = (
@@ -1398,7 +1412,12 @@ class SQLiteDatabase:
                 "LEFT JOIN subcategories ON subcategories.id = expenses.subcategory_id"
             )
             where_sql, params = build_where_conditions(
-                categories, subcategories, date_from, date_to
+                categories,
+                subcategories,
+                date_from,
+                date_to,
+                amount_from,
+                amount_to,
             )
             if where_sql:
                 query += " WHERE " + where_sql

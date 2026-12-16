@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -76,10 +76,14 @@ def parse_expense_csv_tr(path: str | Path) -> list[ParsedCsvExpense]:
 
         raw_date = fields["date"].strip()
         try:
-            expense_date = date.fromisoformat(raw_date)
+            expense_date = date.fromisoformat(raw_date) - timedelta(days=1)
         except ValueError as error:
             raise CsvImportError(
                 f"Fila {line_number}: fecha no válida '{raw_date}', se esperaba YYYY-MM-DD."
+            ) from error
+        except OverflowError as error:
+            raise CsvImportError(
+                f"Fila {line_number}: no se puede restar un día a la fecha '{raw_date}'."
             ) from error
 
         amount_raw = fields["amount"].strip()

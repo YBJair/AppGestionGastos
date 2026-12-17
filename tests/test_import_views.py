@@ -353,6 +353,227 @@ def test_edited_amount_is_saved_when_accepting_import_item(tmp_path) -> None:
     application.processEvents()
 
 
+def test_alias_edit_is_saved_when_item_changes(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "alias-persistence.sqlite3")
+    database.initialize()
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (filename, source_type, status) "
+            "VALUES ('extracto.csv', 'csv', 'processed')"
+        ).lastrowid
+        item_id = connection.execute(
+            """
+            INSERT INTO import_items (
+                import_job_id, raw_description, normalized_description,
+                amount, expense_date, classification, status
+            ) VALUES (?, 'Cargo banco', 'cargo banco', 2599, '2026-10-20', 'unknown', 'pending')
+            """,
+            (job_id,),
+        ).lastrowid
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+    view.table.item(0, 1).setText("Alias existente")
+    application.processEvents()
+
+    with database.connect() as connection:
+        saved_alias = connection.execute(
+            "SELECT user_description FROM import_items WHERE id = ?", (item_id,)
+        ).fetchone()["user_description"]
+
+    reopened = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+
+    assert saved_alias == "Alias existente"
+    assert reopened.table.item(0, 1).text() == "Alias existente"
+
+
+def test_alias_edit_fills_and_persists_category_and_subcategory(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "alias-category-edit.sqlite3")
+    database.initialize()
+    from app_gestion_gastos.models import Expense
+
+    database.add(
+        Expense(
+            "Hogar",
+            "Alias existente",
+            Decimal("10.00"),
+            date(2026, 1, 1),
+            subcategory="General",
+        )
+    )
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (filename, source_type, status) "
+            "VALUES ('extracto.csv', 'csv', 'processed')"
+        ).lastrowid
+        item_id = connection.execute(
+            """
+            INSERT INTO import_items (
+                import_job_id, raw_description, normalized_description,
+                amount, expense_date, classification, status
+            ) VALUES (?, 'Cargo banco', 'cargo banco', 2599, '2026-10-20', 'unknown', 'pending')
+            """,
+            (job_id,),
+        ).lastrowid
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+    view.table.item(0, 1).setText("Alias existente")
+    application.processEvents()
+
+    with database.connect() as connection:
+        item = connection.execute(
+            """
+            SELECT categories.name AS category, subcategories.name AS subcategory
+            FROM import_items
+            LEFT JOIN categories ON categories.id = import_items.category_id
+            LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id
+            WHERE import_items.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+
+    assert view.table.item(0, 3).text() == "Hogar"
+    assert view.table.item(0, 4).text() == "General"
+    assert item["category"] == "Hogar"
+    assert item["subcategory"] == "General"
+
+
+def test_all_editable_fields_persist_when_committed(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "import-fields-persistence.sqlite3")
+    database.initialize()
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (filename, source_type, status) "
+            "VALUES ('extracto.csv', 'csv', 'processed')"
+        ).lastrowid
+        item_id = connection.execute(
+            """
+            INSERT INTO import_items (
+                import_job_id, raw_description, normalized_description,
+                amount, expense_date, classification, status
+            ) VALUES (?, 'Cargo banco', 'cargo banco', 2599, '2026-10-20', 'unknown', 'pending')
+            """,
+            (job_id,),
+        ).lastrowid
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+    view.table.item(0, 0).setText("Descripción editada")
+    view.table.item(0, 1).setText("Alias")
+    view.table.item(0, 2).setText("35.00")
+    view.table.item(0, 3).setText("Hogar")
+    view.table.item(0, 4).setText("General")
+    view.table.item(0, 5).setText("2026-10-21")
+    view.table.item(0, 6).setCheckState(Qt.CheckState.Checked)
+    application.processEvents()
+
+    with database.connect() as connection:
+        item = connection.execute(
+            """
+            SELECT import_items.raw_description,
+                   import_items.normalized_description,
+                   import_items.user_description, import_items.amount,
+                   categories.name AS category, subcategories.name AS subcategory,
+                   import_items.generic, import_items.expense_date
+            FROM import_items
+            LEFT JOIN categories ON categories.id = import_items.category_id
+            LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id
+            WHERE import_items.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+
+    reopened = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+
+    assert item["raw_description"] == "Descripción editada"
+    assert item["normalized_description"] == "descripcion editada"
+    assert item["user_description"] == "Alias"
+    assert item["amount"] == 3500
+    assert item["category"] == "Hogar"
+    assert item["subcategory"] == "General"
+    assert item["generic"] == 1
+    assert item["expense_date"] == "2026-10-21"
+    assert reopened.table.item(0, 0).text() == "Descripción editada"
+    assert reopened.table.item(0, 1).text() == "Alias"
+    assert reopened.table.item(0, 2).text() == "35.00"
+    assert reopened.table.item(0, 3).text() == "Hogar"
+    assert reopened.table.item(0, 4).text() == "General"
+    assert reopened.table.item(0, 5).text() == "2026-10-21"
+    assert reopened.table.item(0, 6).checkState() == Qt.CheckState.Checked
+
+
+def test_accepting_existing_alias_assigns_category_and_subcategory(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "alias-category-ui.sqlite3")
+    database.initialize()
+    from app_gestion_gastos.models import Expense
+
+    database.add(
+        Expense(
+            "Hogar",
+            "Alias existente",
+            Decimal("10.00"),
+            date(2026, 1, 1),
+            subcategory="General",
+        )
+    )
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (filename, source_type, status) "
+            "VALUES ('extracto.csv', 'csv', 'processed')"
+        ).lastrowid
+        item_id = connection.execute(
+            """
+            INSERT INTO import_items (
+                import_job_id, raw_description, normalized_description,
+                amount, expense_date, classification, status
+            ) VALUES (?, 'Cargo banco', 'cargo banco', 2599, '2026-10-20', 'unknown', 'pending')
+            """,
+            (job_id,),
+        ).lastrowid
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    application.processEvents()
+    view.table.item(0, 1).setText("Alias existente")
+    view.table.item(0, 7).setCheckState(Qt.CheckState.Checked)
+    application.processEvents()
+
+    with database.connect() as connection:
+        item = connection.execute(
+            """
+            SELECT categories.name AS category, subcategories.name AS subcategory,
+                   import_items.status
+            FROM import_items
+            LEFT JOIN categories ON categories.id = import_items.category_id
+            LEFT JOIN subcategories ON subcategories.id = import_items.subcategory_id
+            WHERE import_items.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+        expense = connection.execute(
+            """
+            SELECT categories.name AS category, subcategories.name AS subcategory
+            FROM expenses
+            JOIN categories ON categories.id = expenses.category_id
+            JOIN subcategories ON subcategories.id = expenses.subcategory_id
+            WHERE expenses.import_item_id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+
+    assert item["category"] == "Hogar"
+    assert item["subcategory"] == "General"
+    assert item["status"] == "accepted"
+    assert expense["category"] == "Hogar"
+    assert expense["subcategory"] == "General"
+
+
 def test_csv_parser_error_does_not_create_import_job(tmp_path) -> None:
     database = SQLiteDatabase(tmp_path / "csv-atomic.sqlite3")
     database.initialize()

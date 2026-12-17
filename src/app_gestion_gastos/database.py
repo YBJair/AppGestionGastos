@@ -1,6 +1,7 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -630,7 +631,7 @@ class SQLiteDatabase:
                         import_job_id,
                         raw_description.strip(),
                         raw_description.strip(),
-                        normalized_description,
+                        normalize_text(raw_description),
                         amount_cents,
                         expense_date.isoformat(),
                         mcc_code,
@@ -656,6 +657,7 @@ class SQLiteDatabase:
                 normalize_text(raw_description),
                 int(amount_cents),
                 expense_date,
+                mcc_code,
             )
             self._refresh_import_job_status(connection, import_job_id)
         return result
@@ -720,6 +722,9 @@ class SQLiteDatabase:
                     continue
                 classification = self._classify_import_description(
                     connection, normalized_description
+                )
+                classification = self._classification_with_mcc_category(
+                    connection, classification, row.mcc_code
                 )
                 item_id = connection.execute(
                     """
@@ -840,6 +845,202 @@ class SQLiteDatabase:
             )
             self._refresh_import_job_status(connection, item["import_job_id"])
 
+    def update_import_item_alias(
+        self, import_item_id: int, user_description: str
+    ) -> tuple[str | None, str | None]:
+        alias = user_description.strip() or None
+        with self.connect() as connection:
+            item = connection.execute(
+                """
+                SELECT status, category_id, subcategory_id
+                FROM import_items
+                WHERE id = ?
+                """,
+                (import_item_id,),
+            ).fetchone()
+            if item is None:
+                raise ValueError("No existe la línea de importación.")
+            if item["status"] != "pending":
+                raise ValueError("Solo se pueden editar líneas pendientes.")
+            connection.execute(
+                "UPDATE import_items SET user_description = ? WHERE id = ?",
+                (alias, import_item_id),
+            )
+            if (
+                alias
+                and item["category_id"] is None
+                and item["subcategory_id"] is None
+            ):
+                suggestion = connection.execute(
+                    """
+                    SELECT categories.id AS category_id,
+                           subcategories.id AS subcategory_id,
+                           categories.name AS category,
+                           subcategories.name AS subcategory
+                    FROM expenses
+                    JOIN categories ON categories.id = expenses.category_id
+                    JOIN subcategories ON subcategories.id = expenses.subcategory_id
+                    WHERE expenses.description = ?
+                    ORDER BY expenses.expense_date DESC, expenses.id DESC
+                    LIMIT 1
+                    """,
+                    (alias,),
+                ).fetchone()
+                if suggestion is not None:
+                    connection.execute(
+                        """
+                        UPDATE import_items
+                        SET category_id = ?, subcategory_id = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            suggestion["category_id"],
+                            suggestion["subcategory_id"],
+                            import_item_id,
+                        ),
+                    )
+                    return suggestion["category"], suggestion["subcategory"]
+            return None, None
+
+    def update_import_item_description(
+        self, import_item_id: int, raw_description: str
+    ) -> None:
+        raw_description = raw_description.strip()
+        if not raw_description:
+            raise ValueError("La descripción importada es obligatoria.")
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE import_items
+                SET raw_description = ?, normalized_description = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (
+                    raw_description,
+                    normalize_text(raw_description),
+                    import_item_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
+    def update_import_item_expense_date(
+        self, import_item_id: int, expense_date: date
+    ) -> None:
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE import_items
+                SET expense_date = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (expense_date.isoformat(), import_item_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
+    def update_import_item_amount(
+        self, import_item_id: int, amount_cents: int
+    ) -> None:
+        if amount_cents <= 0:
+            raise ValueError("El importe debe ser mayor que cero.")
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE import_items
+                SET amount = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (amount_cents, import_item_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
+    def update_import_item_category(
+        self, import_item_id: int, category: str
+    ) -> None:
+        category = category.strip()
+        with self.connect() as connection:
+            item = connection.execute(
+                "SELECT status FROM import_items WHERE id = ?", (import_item_id,)
+            ).fetchone()
+            if item is None or item["status"] != "pending":
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
+            category_id = None
+            if category:
+                connection.execute(
+                    "INSERT INTO categories (name) VALUES (?) ON CONFLICT(name) DO NOTHING",
+                    (category,),
+                )
+                category_row = connection.execute(
+                    "SELECT id FROM categories WHERE name = ?", (category,)
+                ).fetchone()
+                category_id = category_row["id"]
+            connection.execute(
+                """
+                UPDATE import_items
+                SET category_id = ?, subcategory_id = NULL
+                WHERE id = ?
+                """,
+                (category_id, import_item_id),
+            )
+
+    def update_import_item_subcategory(
+        self, import_item_id: int, subcategory: str
+    ) -> None:
+        subcategory = subcategory.strip()
+        with self.connect() as connection:
+            item = connection.execute(
+                """
+                SELECT status, category_id
+                FROM import_items
+                WHERE id = ?
+                """,
+                (import_item_id,),
+            ).fetchone()
+            if item is None or item["status"] != "pending":
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
+            subcategory_id = None
+            if subcategory:
+                if item["category_id"] is None:
+                    raise ValueError("Selecciona una categoría antes de la subcategoría.")
+                connection.execute(
+                    """
+                    INSERT INTO subcategories (category_id, name)
+                    VALUES (?, ?) ON CONFLICT(category_id, name) DO NOTHING
+                    """,
+                    (item["category_id"], subcategory),
+                )
+                subcategory_row = connection.execute(
+                    """
+                    SELECT id FROM subcategories
+                    WHERE category_id = ? AND name = ?
+                    """,
+                    (item["category_id"], subcategory),
+                ).fetchone()
+                subcategory_id = subcategory_row["id"]
+            connection.execute(
+                "UPDATE import_items SET subcategory_id = ? WHERE id = ?",
+                (subcategory_id, import_item_id),
+            )
+
+    def update_import_item_generic(
+        self, import_item_id: int, generic: bool
+    ) -> None:
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE import_items
+                SET generic = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (int(generic), import_item_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("No existe una línea pendiente con ese identificador.")
+
     def accept_import_item_with_data(
         self,
         import_item_id: int,
@@ -897,10 +1098,18 @@ class SQLiteDatabase:
             connection.execute(
                 """
                 UPDATE import_items
-                SET user_description = ?, category_id = ?, subcategory_id = ?, generic = ?, amount = ?
+                SET user_description = ?, category_id = ?, subcategory_id = ?,
+                    generic = ?, amount = ?
                 WHERE id = ?
                 """,
-                (user_description, category_id, subcategory_id, int(generic), effective_amount, import_item_id),
+                (
+                    user_description,
+                    category_id,
+                    subcategory_id,
+                    int(generic),
+                    effective_amount,
+                    import_item_id,
+                ),
             )
 
             if item["classification"] == "unknown":
@@ -966,13 +1175,13 @@ class SQLiteDatabase:
             job_rows = connection.execute(
                 f"""SELECT DISTINCT import_job_id FROM import_items 
                     WHERE id IN ({placeholders}) 
-                      AND status = 'duplicated'""",
+                      AND status IN ('pending', 'duplicated')""",
                 tuple(import_item_ids),
             ).fetchall()
             connection.execute(
                 f"""DELETE FROM import_items 
                     WHERE id IN ({placeholders}) 
-                      AND status = 'duplicated'""",
+                      AND status IN ('pending', 'duplicated')""",
                 tuple(import_item_ids),
             )
             for row in job_rows:
@@ -986,6 +1195,7 @@ class SQLiteDatabase:
         normalized_description: str,
         amount_cents: int,
         expense_date: date,
+        mcc_code: str | None = None,
     ) -> ImportProcessingResult:
         existing = connection.execute(
             """
@@ -1002,8 +1212,8 @@ class SQLiteDatabase:
                 INSERT INTO import_items (
                     import_job_id, raw_description, user_description,
                     normalized_description, amount, expense_date, category_id,
-                    subcategory_id, classification, status, generic
-                ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0)
+                    subcategory_id, classification, status, generic, mcc_code
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'unknown', 'duplicated', 0, ?)
                 """,
                 (
                     import_job_id,
@@ -1012,6 +1222,7 @@ class SQLiteDatabase:
                     normalized_description,
                     amount_cents,
                     expense_date.isoformat(),
+                    mcc_code,
                 ),
             ).lastrowid
             self._refresh_import_job_status(connection, import_job_id)
@@ -1028,13 +1239,16 @@ class SQLiteDatabase:
                 expense_id=None,
             )
         classification = self._classify_import_description(connection, normalized_description)
+        classification = self._classification_with_mcc_category(
+            connection, classification, mcc_code
+        )
         item_id = connection.execute(
             """
             INSERT INTO import_items (
                 import_job_id, raw_description, user_description,
                 normalized_description, amount, expense_date, category_id,
-                subcategory_id, classification, status, generic
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                subcategory_id, classification, status, generic, mcc_code
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 import_job_id,
@@ -1048,6 +1262,7 @@ class SQLiteDatabase:
                 classification.classification,
                 classification.status,
                 int(classification.generic),
+                mcc_code,
             ),
         ).lastrowid
         expense_id = None
@@ -1181,6 +1396,42 @@ class SQLiteDatabase:
             create_expense=False,
             similarity=match[1],
             generic=bool(matched_row["generic"]),
+        )
+
+    @staticmethod
+    def _classification_with_mcc_category(
+        connection: sqlite3.Connection,
+        classification: ImportClassification,
+        mcc_code: str | None,
+    ) -> ImportClassification:
+        if (
+            classification.classification != "unknown"
+            or classification.status != "pending"
+            or not mcc_code
+        ):
+            return classification
+
+        row = connection.execute(
+            """
+            SELECT expenses.category_id, expenses.subcategory_id
+            FROM expenses
+            JOIN import_items ON import_items.id = expenses.import_item_id
+            WHERE import_items.mcc_code = ?
+              AND import_items.status = 'accepted'
+              AND expenses.category_id IS NOT NULL
+              AND expenses.subcategory_id IS NOT NULL
+            ORDER BY expenses.expense_date DESC, expenses.id DESC
+            LIMIT 1
+            """,
+            (mcc_code,),
+        ).fetchone()
+        if row is None:
+            return classification
+
+        return replace(
+            classification,
+            category_id=row["category_id"],
+            subcategory_id=row["subcategory_id"],
         )
 
     @staticmethod
@@ -1401,9 +1652,47 @@ class SQLiteDatabase:
             return
         placeholders = ", ".join("?" for _ in unique_ids)
         with self.connect() as connection:
+            affected = connection.execute(
+                f"""
+                SELECT category_id, subcategory_id
+                FROM expenses
+                WHERE id IN ({placeholders})
+                """,
+                unique_ids,
+            ).fetchall()
+            category_ids = {
+                row["category_id"] for row in affected if row["category_id"] is not None
+            }
+            subcategory_ids = {
+                row["subcategory_id"]
+                for row in affected
+                if row["subcategory_id"] is not None
+            }
             connection.execute(
                 f"DELETE FROM expenses WHERE id IN ({placeholders})", unique_ids
             )
+            for subcategory_id in subcategory_ids:
+                if (
+                    connection.execute(
+                        "SELECT 1 FROM expenses WHERE subcategory_id = ? LIMIT 1",
+                        (subcategory_id,),
+                    ).fetchone()
+                    is None
+                ):
+                    connection.execute(
+                        "DELETE FROM subcategories WHERE id = ?", (subcategory_id,)
+                    )
+            for category_id in category_ids:
+                if (
+                    connection.execute(
+                        "SELECT 1 FROM expenses WHERE category_id = ? LIMIT 1",
+                        (category_id,),
+                    ).fetchone()
+                    is None
+                ):
+                    connection.execute(
+                        "DELETE FROM categories WHERE id = ?", (category_id,)
+                    )
 
     def list_all(
         self,

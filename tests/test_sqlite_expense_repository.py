@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app_gestion_gastos.database import SQLiteDatabase
-from app_gestion_gastos.models import Expense
+from app_gestion_gastos.models import Expense, ParsedCsvExpense
 from app_gestion_gastos.services import ExpenseService
 
 
@@ -258,6 +258,80 @@ def test_delete_expenses_removes_only_selected_ids(tmp_path) -> None:
     database.delete_expenses([expenses[0].id])
 
     assert [expense.description for expense in database.list_all()] == ["Segundo"]
+
+
+def test_delete_import_items_removes_pending_and_duplicated_only(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "delete-import-items.sqlite3")
+    database.initialize()
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (source_type, filename) "
+            "VALUES ('csv', 'extracto.csv')"
+        ).lastrowid
+        item_ids = []
+        for status in ("pending", "duplicated", "accepted"):
+            item_ids.append(
+                connection.execute(
+                    """
+                    INSERT INTO import_items (
+                        import_job_id, raw_description, normalized_description,
+                        amount, expense_date, classification, status
+                    ) VALUES (?, ?, ?, 1000, '2026-01-01', 'unknown', ?)
+                    """,
+                    (job_id, status, status, status),
+                ).lastrowid
+            )
+
+    database.delete_import_items(item_ids)
+
+    with database.connect() as connection:
+        remaining = connection.execute(
+            "SELECT status FROM import_items WHERE import_job_id = ?", (job_id,)
+        ).fetchall()
+
+    assert [row["status"] for row in remaining] == ["accepted"]
+
+
+def test_delete_expenses_removes_unused_subcategory_and_category(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "delete-category.sqlite3")
+    database.initialize()
+    general = database.add(
+        Expense(
+            "Hogar",
+            "General",
+            Decimal("5.00"),
+            date(2026, 1, 1),
+            subcategory="General",
+        )
+    )
+    electricity = database.add(
+        Expense(
+            "Hogar",
+            "Luz",
+            Decimal("6.00"),
+            date(2026, 1, 2),
+            subcategory="Luz",
+        )
+    )
+    database.add(
+        Expense(
+            "Ocio",
+            "Cine",
+            Decimal("7.00"),
+            date(2026, 1, 3),
+            subcategory="General",
+        )
+    )
+
+    database.delete_expenses([general.id])
+
+    assert database.list_categories() == ["Hogar", "Ocio"]
+    assert database.list_subcategories("Hogar") == ["Luz"]
+
+    database.delete_expenses([electricity.id])
+
+    assert database.list_categories() == ["Ocio"]
+    assert database.list_subcategories("Ocio") == ["General"]
 
 
 def test_list_expense_descriptions_returns_distinct_non_empty_values(tmp_path) -> None:
@@ -578,3 +652,160 @@ def test_add_import_item_accepts_exact_and_leaves_other_matches_pending(tmp_path
     assert unknown_item["subcategory_id"] is None
     assert unknown_item["status"] == "pending"
     assert imported_expense_count == 1
+
+
+def test_unknown_import_item_with_mcc_uses_latest_approved_category(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "mcc-import-item.sqlite3")
+    database.initialize()
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (source_type, filename) VALUES ('csv', 'mcc.csv')"
+        ).lastrowid
+
+    previous = database.add_import_item(
+        job_id,
+        "Cargo previo",
+        Decimal("10.00"),
+        date(2026, 1, 1),
+        mcc_code="1234",
+    )
+    database.accept_import_item_with_data(
+        previous.import_item_id, "Alias previo", "Hogar", "General"
+    )
+
+    current = database.add_import_item(
+        job_id,
+        "Cargo nuevo",
+        Decimal("11.00"),
+        date(2026, 1, 2),
+        mcc_code="1234",
+    )
+
+    with database.connect() as connection:
+        item = connection.execute(
+            "SELECT category_id, subcategory_id, status, mcc_code "
+            "FROM import_items WHERE id = ?",
+            (current.import_item_id,),
+        ).fetchone()
+        expense_count = connection.execute(
+            "SELECT COUNT(*) FROM expenses WHERE import_item_id = ?",
+            (current.import_item_id,),
+        ).fetchone()[0]
+
+    assert current.classification.classification == "unknown"
+    assert current.classification.status == "pending"
+    assert current.classification.category_id == item["category_id"]
+    assert current.classification.subcategory_id == item["subcategory_id"]
+    assert item["status"] == "pending"
+    assert item["mcc_code"] == "1234"
+    assert expense_count == 0
+
+
+def test_csv_import_with_mcc_uses_approved_category_without_accepting(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "mcc-csv-import.sqlite3")
+    database.initialize()
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (source_type, filename) VALUES ('csv', 'seed.csv')"
+        ).lastrowid
+
+    previous = database.add_import_item(
+        job_id,
+        "Cargo previo",
+        Decimal("10.00"),
+        date(2026, 1, 1),
+        mcc_code="5678",
+    )
+    database.accept_import_item_with_data(
+        previous.import_item_id, "Alias previo", "Hogar", "General"
+    )
+
+    database.import_csv_expenses(
+        tmp_path / "extracto.csv",
+        [
+            ParsedCsvExpense(
+                expense_date=date(2026, 1, 2),
+                amount_cents=1100,
+                note="Cargo nuevo",
+                normalized_description="cargo nuevo",
+                mcc_code="5678",
+            )
+        ],
+    )
+
+    with database.connect() as connection:
+        item = connection.execute(
+            """
+            SELECT category_id, subcategory_id, classification, status, mcc_code
+            FROM import_items
+            WHERE raw_description = 'Cargo nuevo'
+            """
+        ).fetchone()
+        expense_count = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM expenses
+            JOIN import_items ON import_items.id = expenses.import_item_id
+            WHERE import_items.raw_description = 'Cargo nuevo'
+            """
+        ).fetchone()[0]
+
+    assert item["classification"] == "unknown"
+    assert item["status"] == "pending"
+    assert item["mcc_code"] == "5678"
+    assert item["category_id"] is not None
+    assert item["subcategory_id"] is not None
+    assert expense_count == 0
+
+
+def test_accept_alias_with_empty_categories_requires_manual_classification(tmp_path) -> None:
+    database = SQLiteDatabase(tmp_path / "alias-category.sqlite3")
+    database.initialize()
+    database.add(
+        Expense(
+            "Hogar",
+            "Alias",
+            Decimal("10.00"),
+            date(2026, 1, 1),
+            subcategory="General",
+        )
+    )
+    database.add(
+        Expense(
+            "Ocio",
+            "Alias",
+            Decimal("11.00"),
+            date(2026, 2, 1),
+            subcategory="Viajes",
+        )
+    )
+    with database.connect() as connection:
+        job_id = connection.execute(
+            "INSERT INTO import_jobs (source_type, filename) VALUES ('csv', 'alias.csv')"
+        ).lastrowid
+        item_id = connection.execute(
+            """
+            INSERT INTO import_items (
+                import_job_id, raw_description, normalized_description,
+                amount, expense_date, classification, status
+            ) VALUES (?, 'Cargo nuevo', 'cargo nuevo', 1200, '2026-03-01', 'unknown', 'pending')
+            """,
+            (job_id,),
+        ).lastrowid
+
+    with pytest.raises(ValueError, match="Completa alias"):
+        database.accept_import_item_with_data(item_id, "Alias", "", "")
+
+    with database.connect() as connection:
+        row = connection.execute(
+            """
+            SELECT category_id, subcategory_id, status
+            FROM import_items
+            WHERE id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+
+    assert row["category_id"] is None
+    assert row["subcategory_id"] is None
+    assert row["status"] == "pending"

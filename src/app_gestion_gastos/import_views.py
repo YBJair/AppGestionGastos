@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal
@@ -636,7 +637,108 @@ class PendingImportItemsView(QWidget):
 
     def _item_changed(self, item):
         from PySide6.QtWidgets import QMessageBox
-        if self._loading or item.column() != 7:
+        if self._loading:
+            return
+        if item.column() == 0:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                self._service.update_import_item_description(
+                    import_item_id, item.text()
+                )
+            except Exception as error:
+                QMessageBox.warning(
+                    self, "No se pudo guardar la descripción", str(error)
+                )
+            return
+        if item.column() == 1:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                category, subcategory = self._service.update_import_item_alias(
+                    import_item_id, item.text()
+                )
+                if category is not None and subcategory is not None:
+                    self.table.blockSignals(True)
+                    self.table.item(item.row(), 3).setText(category)
+                    self.table.item(item.row(), 4).setText(subcategory)
+                    self.table.blockSignals(False)
+            except Exception as error:
+                QMessageBox.warning(self, "No se pudo guardar el alias", str(error))
+            return
+        if item.column() == 2:
+            try:
+                amount_text = item.text().strip().replace("€", "").replace(" ", "")
+                if "," in amount_text:
+                    amount_text = amount_text.replace(".", "").replace(",", ".")
+                amount_cents = int(Decimal(amount_text) * 100)
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                self._service.update_import_item_amount(
+                    import_item_id, amount_cents
+                )
+            except Exception as error:
+                QMessageBox.warning(self, "No se pudo guardar el importe", str(error))
+            return
+        if item.column() == 3:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                self._service.update_import_item_category(
+                    import_item_id, item.text()
+                )
+                self.table.blockSignals(True)
+                self.table.item(item.row(), 4).setText("")
+                self.table.blockSignals(False)
+            except Exception as error:
+                QMessageBox.warning(
+                    self, "No se pudo guardar la categoría", str(error)
+                )
+            return
+        if item.column() == 4:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                self._service.update_import_item_subcategory(
+                    import_item_id, item.text()
+                )
+            except Exception as error:
+                QMessageBox.warning(
+                    self, "No se pudo guardar la subcategoría", str(error)
+                )
+            return
+        if item.column() == 5:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                expense_date = date.fromisoformat(item.text().strip())
+                self._service.update_import_item_expense_date(
+                    import_item_id, expense_date
+                )
+            except Exception as error:
+                QMessageBox.warning(self, "No se pudo guardar la fecha", str(error))
+            return
+        if item.column() == 6:
+            try:
+                import_item_id = self.table.item(item.row(), 7).data(
+                    Qt.ItemDataRole.UserRole
+                )
+                self._service.update_import_item_generic(
+                    import_item_id,
+                    item.checkState() == Qt.CheckState.Checked,
+                )
+            except Exception as error:
+                QMessageBox.warning(
+                    self, "No se pudo guardar el campo genérico", str(error)
+                )
+            return
+        if item.column() != 7:
             return
         if item.checkState() != Qt.CheckState.Checked:
             return

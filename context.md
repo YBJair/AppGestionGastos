@@ -49,11 +49,13 @@ Cada línea importada (`import_item`) se clasifica al importar:
 - **`similar`**: Coincidencia fuzzy (≥90) con gastos existentes → se crea `import_item` en `pending` con categoría/subcategoría sugeridas. Aparece en pestaña "Similares".
 - **`unknown`**: Sin coincidencia → `pending` sin categoría. Aparece en "Nuevas".
 - **`duplicated`**: Ya existe un `import_item` con mismos `raw_description`, `amount` y `expense_date`. Se marca como duplicado y va a pestaña "Duplicados".
+- **MCC**: Los `unknown` pendientes con `mcc_code` reciben la categoría/subcategoría del gasto aprobado más reciente con ese MCC, pero siguen pendientes y sin aprobación automática.
 
 ### 3. Vistas de importación
 - **Importaciones**: Lista de jobs de importación (fichero, tipo, fecha, estado). Doble clic para ver líneas.
 - **Similares**: Líneas pendientes con clasificación `similar`. Editable (alias, categoría, subcategoría).
-- **Nuevas**: Líneas pendientes con clasificación `unknown`. Editable.
+- **Nuevas**: Líneas pendientes con clasificación `unknown`. Editable; el botón Borrar elimina líneas pendientes.
+- **Persistencia de campos editables**: Descripción, Alias, importe, categoría, subcategoría, fecha y genérico se guardan al terminar cada edición (Enter o pérdida de foco), sin escribir en BD por cada letra. Al editar el Alias, si coincide con un gasto existente y las categorías están vacías, rellena y guarda categoría/subcategoría.
 - **Duplicados**: Líneas marcadas como `duplicated`. Botón "Borrar" y "Borrar todo" con confirmación.
 
 ### 4. Gestión de gastos
@@ -97,6 +99,7 @@ Cada línea importada (`import_item`) se clasifica al importar:
 | `generic` bool en `expenses` y `import_items` | Marca gastos genéricos (ej. "AMAZON") para evitar aceptación automática incorrecta |
 | `generic` propaga a import_items similares pendientes | Cuando se acepta un gasto genérico, las importaciones similares pendientes heredan el flag |
 | `Expense` usa `__init__` personalizado (no `@dataclass`) | Permite `category: str | None = None` como primer argumento posicional manteniendo compatibilidad con código existente |
+| Alias existente con categorías vacías | Al aceptar, reutiliza categoría/subcategoría del gasto más reciente con ese alias |
 
 ---
 

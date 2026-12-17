@@ -99,6 +99,34 @@ class ExpenseRepository(Protocol):
 
     def accept_import_item(self, import_item_id: int) -> None: ...
 
+    def update_import_item_alias(
+        self, import_item_id: int, user_description: str
+    ) -> tuple[str | None, str | None]: ...
+
+    def update_import_item_description(
+        self, import_item_id: int, raw_description: str
+    ) -> None: ...
+
+    def update_import_item_expense_date(
+        self, import_item_id: int, expense_date: date
+    ) -> None: ...
+
+    def update_import_item_amount(
+        self, import_item_id: int, amount_cents: int
+    ) -> None: ...
+
+    def update_import_item_category(
+        self, import_item_id: int, category: str
+    ) -> None: ...
+
+    def update_import_item_subcategory(
+        self, import_item_id: int, subcategory: str
+    ) -> None: ...
+
+    def update_import_item_generic(
+        self, import_item_id: int, generic: bool
+    ) -> None: ...
+
     def delete_import_items(self, import_item_ids: list[int]) -> None: ...
 
     def accept_import_item_with_data(
@@ -304,6 +332,49 @@ class ExpenseService:
 
     def accept_import_item(self, import_item_id: int) -> None:
         self._repository.accept_import_item(import_item_id)
+
+    def update_import_item_alias(
+        self, import_item_id: int, user_description: str
+    ) -> tuple[str | None, str | None]:
+        return self._repository.update_import_item_alias(
+            import_item_id, user_description
+        )
+
+    def update_import_item_description(
+        self, import_item_id: int, raw_description: str
+    ) -> None:
+        self._repository.update_import_item_description(
+            import_item_id, raw_description
+        )
+
+    def update_import_item_expense_date(
+        self, import_item_id: int, expense_date: date
+    ) -> None:
+        self._repository.update_import_item_expense_date(
+            import_item_id, expense_date
+        )
+
+    def update_import_item_amount(
+        self, import_item_id: int, amount_cents: int
+    ) -> None:
+        self._repository.update_import_item_amount(import_item_id, amount_cents)
+
+    def update_import_item_category(
+        self, import_item_id: int, category: str
+    ) -> None:
+        self._repository.update_import_item_category(import_item_id, category)
+
+    def update_import_item_subcategory(
+        self, import_item_id: int, subcategory: str
+    ) -> None:
+        self._repository.update_import_item_subcategory(
+            import_item_id, subcategory
+        )
+
+    def update_import_item_generic(
+        self, import_item_id: int, generic: bool
+    ) -> None:
+        self._repository.update_import_item_generic(import_item_id, generic)
 
     def accept_import_item_with_data(
         self,

@@ -89,6 +89,10 @@ class ExpenseRepository(Protocol):
         self, filename: str, rows: list[ParsedCsvExpense]
     ) -> tuple[int, int]: ...
 
+    def import_bbva_expenses(
+        self, filename: str, rows: list[ParsedCsvExpense]
+    ) -> tuple[int, int]: ...
+
     def import_pdf_expenses(
         self, filename: str, rows: list[ParsedPdfTransaction]
     ) -> tuple[int, int]: ...
@@ -286,6 +290,11 @@ class ExpenseService:
 
     def import_csv_tr_expenses(self, filename: str, rows: list[ParsedCsvExpense]) -> tuple[int, int]:
         return self._repository.import_csv_expenses(filename, rows)
+
+    def import_bbva_expenses(
+        self, filename: str, rows: list[ParsedCsvExpense]
+    ) -> tuple[int, int]:
+        return self._repository.import_bbva_expenses(filename, rows)
 
     def import_pdf_file(self, filename: str) -> tuple[int, int]:
         from app_gestion_gastos.pdf_importer import parse_bank_statement_pdf

@@ -663,13 +663,26 @@ class SQLiteDatabase:
     def import_csv_expenses(
         self, filename: str, rows: list[ParsedCsvExpense]
     ) -> tuple[int, int]:
+        return self._import_expenses(filename, rows, "CSV")
+
+    def import_bbva_expenses(
+        self, filename: str, rows: list[ParsedCsvExpense]
+    ) -> tuple[int, int]:
+        return self._import_expenses(filename, rows, "BBVA")
+
+    def _import_expenses(
+        self,
+        filename: str,
+        rows: list[ParsedCsvExpense],
+        source_type: str,
+    ) -> tuple[int, int]:
         with self.connect() as connection:
             job_cursor = connection.execute(
                 """
                     INSERT INTO import_jobs (source_type, filename, status)
-                    VALUES ('CSV', ?, 'pending')
+                    VALUES (?, ?, 'pending')
                 """,
-                (Path(filename).name,),
+                (source_type, Path(filename).name),
             )
             import_job_id = job_cursor.lastrowid
 

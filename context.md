@@ -24,7 +24,8 @@ AppGestionGastos/
     │   ├── breakdown_view.py
     │   ├── chart_view.py
     │   ├── csv_importer.py      # Importador CSV legado (formato antiguo)
-    │   └── csv_importer_tr.py   # Importador CSV TR (banco, formato bancario)
+    │   ├── csv_importer_tr.py   # Importador CSV TR (banco, formato bancario)
+    │   └── bbva_importer.py     # Importador Excel BBVA
 ├── tests/
 │   ├── test_*.py
 ├── README.md
@@ -39,6 +40,7 @@ AppGestionGastos/
 ### 1. Importación de gastos
 - **CSV legacy**: `csv_importer.py`. Formato `fecha;categoría;subcategoría;importe;nota` (delimitador `;`). Importa como `identical`/`accepted` directamente en gastos.
 - **CSV TR**: `csv_importer_tr.py`. Formato bancario con columnas: `fecha,descripción,categoría,subcategoría,importe,mcc_code`. Solo importa gastos (amount < 0), ignora ingresos (amount > 0). Usa `abs(amount)`.
+- **BBVA**: `bbva_importer.py`. Lee el XLSX generado por BBVA, busca las columnas `Fecha`, `Concepto`, `Movimiento` e `Importe`, importa solo movimientos negativos y usa `Concepto` como descripción (o `Movimiento` si está vacío o si el concepto es `Bizum`).
 - **PDF**: `pdf_importer.py`. Importación de extractos PDF.
 
 ### 2. Clasificación automática de importaciones
@@ -104,6 +106,7 @@ Cada línea importada (`import_item`) se clasifica al importar:
 - PySide6
 - rapidfuzz (para clasificación fuzzy)
 - matplotlib (para gráficos)
+- openpyxl (para leer XLSX BBVA)
 - Base de datos SQLite en `~/.app_gestion_gastos/gastos.sqlite3`
 
 ---

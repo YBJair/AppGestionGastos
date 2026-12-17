@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 from app_gestion_gastos.csv_importer import parse_expense_csv
 from app_gestion_gastos.database import SQLiteDatabase
 from app_gestion_gastos.import_views import ImportJobsView, PendingImportItemsView
+from app_gestion_gastos.models import ParsedCsvExpense
 from app_gestion_gastos.services import ExpenseService
 from app_gestion_gastos.ui import MainWindow
 
@@ -152,6 +153,7 @@ def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path
         "Estado",
     ]
     assert jobs_view.import_csv_button.isEnabled()
+    assert jobs_view.import_bbva_button.isEnabled()
     assert jobs_view.import_pdf_button.isEnabled()
 
     similar_view = PendingImportItemsView(ExpenseService(database), "similar")
@@ -166,6 +168,44 @@ def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path
     assert window.table.horizontalHeaderItem(window.table.columnCount() - 1).text() == "Seleccionar"
     tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
     assert tab_names[-3:] == ["Similares", "Nuevas", "Duplicados"]
+    application.processEvents()
+
+
+def test_bbva_button_imports_parsed_rows(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "bbva-button.sqlite3")
+    database.initialize()
+    service = ExpenseService(database)
+    view = ImportJobsView(service)
+    xlsx_path = tmp_path / "movimientos.xlsx"
+    parsed_rows = [
+        ParsedCsvExpense(
+            expense_date=date(2026, 10, 28),
+            amount_cents=242,
+            note="Pago tarjeta",
+            normalized_description="pago tarjeta",
+        )
+    ]
+
+    with (
+        patch(
+            "app_gestion_gastos.import_views.QFileDialog.getOpenFileName",
+            return_value=(str(xlsx_path), "Archivos Excel BBVA (*.xlsx)"),
+        ),
+        patch(
+            "app_gestion_gastos.import_views.parse_bbva_xlsx",
+            return_value=parsed_rows,
+        ),
+        patch.object(
+            service,
+            "import_bbva_expenses",
+            return_value=(1, 1),
+        ) as import_bbva_expenses,
+        patch("app_gestion_gastos.import_views.QMessageBox.information"),
+    ):
+        view.import_bbva_button.click()
+
+    import_bbva_expenses.assert_called_once_with(str(xlsx_path), parsed_rows)
     application.processEvents()
 
 

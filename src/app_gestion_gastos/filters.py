@@ -29,6 +29,7 @@ class FilterState:
     date_to: date | None = None
     amount_from: Decimal | None = None
     amount_to: Decimal | None = None
+    concept: str | None = None
 
 
 def build_where_conditions(
@@ -38,7 +39,11 @@ def build_where_conditions(
     date_to: date | None = None,
     amount_from: Decimal | None = None,
     amount_to: Decimal | None = None,
+    concept: str | None = None,
     amount_column: Literal["expenses.amount", "import_items.amount"] = "expenses.amount",
+    description_column: Literal[
+        "expenses.description", "import_items.raw_description"
+    ] = "expenses.description",
 ) -> tuple[str, tuple[object, ...]]:
     """Build SQL WHERE conditions and params for category/subcategory filters.
 
@@ -74,6 +79,12 @@ def build_where_conditions(
         conditions.append(f"{amount_column} <= ?")
         params.append(_amount_to_cents(amount_to))
 
+    if concept:
+        conditions.append(
+            f"instr(normalize_text({description_column}), normalize_text(?)) > 0"
+        )
+        params.append(concept)
+
     if not conditions:
         return "", ()
     return " AND ".join(conditions), tuple(params)
@@ -107,17 +118,20 @@ class FilterWidget(QWidget):
         parent: QWidget | None = None,
         include_date_filters: bool = False,
         include_amount_filters: bool = False,
+        include_concept_filters: bool = False,
     ) -> None:
         super().__init__(parent)
         self._service = service
         self._include_date_filters = include_date_filters
         self._include_amount_filters = include_amount_filters
+        self._include_concept_filters = include_concept_filters
         self._applied_categories: list[str] = []
         self._applied_subcategories: list[str] = []
         self._applied_date_from: date | None = None
         self._applied_date_to: date | None = None
         self._applied_amount_from: Decimal | None = None
         self._applied_amount_to: Decimal | None = None
+        self._applied_concept: str | None = None
 
         self.filter_category_input = QComboBox()
         self.filter_category_input.setEditable(True)
@@ -167,6 +181,11 @@ class FilterWidget(QWidget):
             self.amount_from_input.textChanged.connect(self._sync_amount_to)
             self.amount_to_input.textEdited.connect(self._amount_to_edited)
 
+        if self._include_concept_filters:
+            self.concept_input = _SelectAllLineEdit()
+            self.concept_input.setPlaceholderText("Concepto")
+            self.concept_input.setMaximumWidth(240)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         category_layout = QHBoxLayout()
@@ -202,6 +221,16 @@ class FilterWidget(QWidget):
             amount_layout.addWidget(self.apply_amount_button)
             amount_layout.addStretch()
             layout.addLayout(amount_layout)
+
+        if self._include_concept_filters:
+            self.apply_concept_button = QPushButton("Aplicar concepto")
+            self.apply_concept_button.clicked.connect(self._emit_concept_filter)
+            concept_layout = QHBoxLayout()
+            concept_layout.addWidget(QLabel("Concepto:"))
+            concept_layout.addWidget(self.concept_input)
+            concept_layout.addWidget(self.apply_concept_button)
+            concept_layout.addStretch()
+            layout.addLayout(concept_layout)
 
         self.applied_filters_layout = QHBoxLayout()
         self.applied_filters_layout.setContentsMargins(0, 0, 0, 0)
@@ -247,6 +276,7 @@ class FilterWidget(QWidget):
         categories, subcategories = self._get_category_values()
         date_from, date_to = self._get_date_values()
         amount_from, amount_to = self._get_amount_values()
+        concept = self._get_concept_value()
         return FilterState(
             categories=tuple(categories),
             subcategories=tuple(subcategories),
@@ -254,6 +284,7 @@ class FilterWidget(QWidget):
             date_to=date_to,
             amount_from=amount_from,
             amount_to=amount_to,
+            concept=concept,
         )
 
     def _get_category_values(self) -> tuple[list[str], list[str]]:
@@ -286,6 +317,12 @@ class FilterWidget(QWidget):
             self._parse_amount(self.amount_from_input, "mínimo"),
             self._parse_amount(self.amount_to_input, "máximo"),
         )
+
+    def _get_concept_value(self) -> str | None:
+        if not self._include_concept_filters:
+            return None
+        concept = self.concept_input.text().strip()
+        return concept or None
 
     @staticmethod
     def _parse_amount(amount_input: QLineEdit, label: str) -> Decimal | None:
@@ -345,6 +382,10 @@ class FilterWidget(QWidget):
         self._applied_amount_to = amount_to
         self._emit_filters_changed()
 
+    def _emit_concept_filter(self) -> None:
+        self._applied_concept = self._get_concept_value()
+        self._emit_filters_changed()
+
     def _emit_filters_changed(self) -> None:
         self._update_applied_filters()
         self.filters_changed.emit(self._applied_state())
@@ -366,6 +407,7 @@ class FilterWidget(QWidget):
             date_to=self._applied_date_to,
             amount_from=self._applied_amount_from,
             amount_to=self._applied_amount_to,
+            concept=self._applied_concept,
         )
 
     def _update_applied_filters(self) -> None:
@@ -400,6 +442,8 @@ class FilterWidget(QWidget):
                 else ""
             )
             filters.append(("amount", f"Importe: {amount_from}..{amount_to}", None))
+        if self._applied_concept is not None:
+            filters.append(("concept", f"Concepto: {self._applied_concept}", None))
 
         for filter_name, text, value in filters:
             button = QPushButton(f"{text}  ×")
@@ -430,6 +474,9 @@ class FilterWidget(QWidget):
             self.amount_from_input.clear()
             self.amount_to_input.clear()
             self._amount_to_auto_filled = False
+        elif filter_name == "concept":
+            self._applied_concept = None
+            self.concept_input.clear()
         else:
             raise ValueError(f"Filtro desconocido: {filter_name}")
 
@@ -455,3 +502,5 @@ class FilterWidget(QWidget):
             self.amount_from_input.clear()
             self.amount_to_input.clear()
             self._amount_to_auto_filled = False
+        if self._include_concept_filters:
+            self.concept_input.clear()

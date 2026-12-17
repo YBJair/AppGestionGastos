@@ -139,6 +139,23 @@ def test_import_item_queries_filter_by_category_and_subcategory(tmp_path) -> Non
     application.processEvents()
 
 
+def test_pending_import_items_filter_by_concept_case_insensitively(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "import-concept-filter.sqlite3")
+    database.initialize()
+    job_id = _insert_job(database, "extracto.csv", "csv", "2026-10-20T12:30:00Z")
+    _insert_item(database, job_id, "PaTreon pago", "unknown", "pending")
+    _insert_item(database, job_id, "Otro concepto", "unknown", "pending")
+
+    view = PendingImportItemsView(ExpenseService(database), "unknown")
+    view.filter_widget.concept_input.setText("treo")
+    view.filter_widget.apply_concept_button.click()
+
+    assert view.table.rowCount() == 1
+    assert view.table.item(0, 0).text() == "PaTreon pago"
+    application.processEvents()
+
+
 def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path) -> None:
     application = QApplication.instance() or QApplication([])
     database = SQLiteDatabase(tmp_path / "import-view-columns.sqlite3")

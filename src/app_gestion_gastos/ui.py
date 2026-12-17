@@ -311,7 +311,10 @@ class MainWindow(QMainWindow):
         self.table.itemChanged.connect(self._expense_cell_changed)
 
         self.filter_widget = FilterWidget(
-            service, include_date_filters=True, include_amount_filters=True
+            service,
+            include_date_filters=True,
+            include_amount_filters=True,
+            include_concept_filters=True,
         )
         self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
@@ -322,6 +325,7 @@ class MainWindow(QMainWindow):
         self.date_to_filter: date | None = None
         self.amount_from_filter: Decimal | None = None
         self.amount_to_filter: Decimal | None = None
+        self.concept_filter: str | None = None
 
         self.apply_changes_button = QPushButton("Aplicar")
         self.apply_changes_button.clicked.connect(self._apply_selected_changes)
@@ -379,6 +383,7 @@ class MainWindow(QMainWindow):
             self.date_to_filter,
             self.amount_from_filter,
             self.amount_to_filter,
+            self.concept_filter,
         )
         self._loading_table = True
         self.table.setRowCount(len(expenses))
@@ -458,6 +463,7 @@ class MainWindow(QMainWindow):
         self.date_to_filter = state.date_to
         self.amount_from_filter = state.amount_from
         self.amount_to_filter = state.amount_to
+        self.concept_filter = state.concept
         self.refresh()
 
     def _delete_selected_expenses(self) -> None:

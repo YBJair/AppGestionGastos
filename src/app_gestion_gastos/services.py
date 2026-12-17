@@ -59,6 +59,7 @@ class ExpenseRepository(Protocol):
         date_to: date | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[Expense]: ...
 
     def list_categories(self) -> list[str]: ...
@@ -150,6 +151,7 @@ class ExpenseRepository(Protocol):
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]: ...
 
     def list_duplicated_import_items(
@@ -158,6 +160,7 @@ class ExpenseRepository(Protocol):
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]: ...
 
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]: ...
@@ -271,9 +274,16 @@ class ExpenseService:
         date_to: date | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[Expense]:
         return self._repository.list_all(
-            categories, subcategories, date_from, date_to, amount_from, amount_to
+            categories,
+            subcategories,
+            date_from,
+            date_to,
+            amount_from,
+            amount_to,
+            concept,
         )
 
     def update_expenses(self, expenses: list[Expense]) -> None:
@@ -405,9 +415,15 @@ class ExpenseService:
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]:
         return self._repository.list_pending_import_items(
-            classification, categories, subcategories, amount_from, amount_to
+            classification,
+            categories,
+            subcategories,
+            amount_from,
+            amount_to,
+            concept,
         )
 
     def list_duplicated_import_items(
@@ -416,9 +432,10 @@ class ExpenseService:
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]:
         return self._repository.list_duplicated_import_items(
-            categories, subcategories, amount_from, amount_to
+            categories, subcategories, amount_from, amount_to, concept
         )
 
     def get_expenses_for_month(self, year: int, month: int) -> list[Expense]:

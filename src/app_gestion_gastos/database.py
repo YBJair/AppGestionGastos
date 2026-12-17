@@ -150,6 +150,7 @@ class SQLiteDatabase:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self._path)
         connection.row_factory = sqlite3.Row
+        connection.create_function("normalize_text", 1, normalize_text)
         connection.execute("PRAGMA foreign_keys = ON")
         try:
             yield connection
@@ -447,6 +448,7 @@ class SQLiteDatabase:
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]:
         with self.connect() as connection:
             query = """
@@ -471,6 +473,8 @@ class SQLiteDatabase:
                 amount_from=amount_from,
                 amount_to=amount_to,
                 amount_column="import_items.amount",
+                concept=concept,
+                description_column="import_items.raw_description",
             )
             if filter_sql:
                 query += " AND " + filter_sql
@@ -497,6 +501,7 @@ class SQLiteDatabase:
         subcategories: list[str] | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[PendingImportItemSummary]:
         with self.connect() as connection:
             query = """
@@ -521,6 +526,8 @@ class SQLiteDatabase:
                 amount_from=amount_from,
                 amount_to=amount_to,
                 amount_column="import_items.amount",
+                concept=concept,
+                description_column="import_items.raw_description",
             )
             if filter_sql:
                 query += " AND " + filter_sql
@@ -1702,6 +1709,7 @@ class SQLiteDatabase:
         date_to: date | None = None,
         amount_from: Decimal | None = None,
         amount_to: Decimal | None = None,
+        concept: str | None = None,
     ) -> list[Expense]:
         with self.connect() as connection:
             query = (
@@ -1720,6 +1728,7 @@ class SQLiteDatabase:
                 date_to,
                 amount_from,
                 amount_to,
+                concept,
             )
             if where_sql:
                 query += " WHERE " + where_sql

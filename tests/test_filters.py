@@ -132,6 +132,30 @@ def test_filter_widget_applies_and_displays_amount_range(tmp_path) -> None:
     application.processEvents()
 
 
+def test_filter_widget_applies_concept_case_insensitively(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "filters-concept.sqlite3")
+    database.initialize()
+    widget = FilterWidget(
+        ExpenseService(database),
+        include_concept_filters=True,
+    )
+    changed_states: list[FilterState] = []
+    widget.filters_changed.connect(changed_states.append)
+
+    widget.concept_input.setText("treo")
+    widget.apply_concept_button.click()
+
+    assert changed_states[-1].concept == "treo"
+    assert [button.text() for button in _filter_buttons(widget)] == [
+        "Concepto: treo  ×"
+    ]
+    _filter_buttons(widget)[0].click()
+    assert changed_states[-1].concept is None
+    assert not _filter_buttons(widget)
+    application.processEvents()
+
+
 def test_amount_input_selects_existing_text_on_click(tmp_path) -> None:
     application = QApplication.instance() or QApplication([])
     database = SQLiteDatabase(tmp_path / "filters-select-text.sqlite3")
@@ -234,4 +258,59 @@ def test_amount_range_filters_expenses_inclusively(tmp_path) -> None:
     assert {
         window.table.item(row, 1).text() for row in range(window.table.rowCount())
     } == {"Límite inferior", "Dentro"}
+    application.processEvents()
+
+
+def test_concept_filter_matches_description_anywhere_case_insensitively(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "filters-concept-expense.sqlite3")
+    database.initialize()
+    database.add(
+        Expense(
+            "Hogar",
+            "PaTreon",
+            Decimal("10.00"),
+            date.today(),
+            subcategory="General",
+        )
+    )
+    database.add(
+        Expense(
+            "Hogar",
+            "Otro concepto",
+            Decimal("20.00"),
+            date.today(),
+            subcategory="General",
+        )
+    )
+    window = MainWindow(ExpenseService(database))
+
+    window.filter_widget.concept_input.setText("treo")
+    window.filter_widget.apply_concept_button.click()
+
+    assert window.table.rowCount() == 1
+    assert window.table.item(0, 1).text() == "PaTreon"
+    application.processEvents()
+
+
+def test_concept_filter_ignores_accents(tmp_path) -> None:
+    application = QApplication.instance() or QApplication([])
+    database = SQLiteDatabase(tmp_path / "filters-accent.sqlite3")
+    database.initialize()
+    database.add(
+        Expense(
+            "Hogar",
+            "Café",
+            Decimal("10.00"),
+            date.today(),
+            subcategory="General",
+        )
+    )
+    window = MainWindow(ExpenseService(database))
+
+    window.filter_widget.concept_input.setText("afe")
+    window.filter_widget.apply_concept_button.click()
+
+    assert window.table.rowCount() == 1
+    assert window.table.item(0, 1).text() == "Café"
     application.processEvents()

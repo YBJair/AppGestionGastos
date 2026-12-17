@@ -262,8 +262,11 @@ class DuplicateImportItemsView(QWidget):
         self.subcategories_filter: list[str] = []
         self.amount_from_filter: Decimal | None = None
         self.amount_to_filter: Decimal | None = None
+        self.concept_filter: str | None = None
 
-        self.filter_widget = FilterWidget(service, include_amount_filters=True)
+        self.filter_widget = FilterWidget(
+            service, include_amount_filters=True, include_concept_filters=True
+        )
         self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
 
@@ -303,6 +306,7 @@ class DuplicateImportItemsView(QWidget):
         self.subcategories_filter = list(state.subcategories)
         self.amount_from_filter = state.amount_from
         self.amount_to_filter = state.amount_to
+        self.concept_filter = state.concept
         self.refresh()
 
     def refresh(self) -> None:
@@ -312,6 +316,7 @@ class DuplicateImportItemsView(QWidget):
             self.subcategories_filter,
             self.amount_from_filter,
             self.amount_to_filter,
+            self.concept_filter,
         )
         self.table.setRowCount(len(items))
         for row_index, item in enumerate(items):
@@ -406,6 +411,7 @@ class DuplicateImportItemsView(QWidget):
             self.subcategories_filter,
             self.amount_from_filter,
             self.amount_to_filter,
+            self.concept_filter,
         )
         if not items:
             return
@@ -540,8 +546,11 @@ class PendingImportItemsView(QWidget):
         self.subcategories_filter: list[str] = []
         self.amount_from_filter: Decimal | None = None
         self.amount_to_filter: Decimal | None = None
+        self.concept_filter: str | None = None
 
-        self.filter_widget = FilterWidget(service, include_amount_filters=True)
+        self.filter_widget = FilterWidget(
+            service, include_amount_filters=True, include_concept_filters=True
+        )
         self.filter_widget.filters_changed.connect(self._on_filters_changed)
         self.filter_widget.set_categories(service.list_categories())
 
@@ -576,6 +585,7 @@ class PendingImportItemsView(QWidget):
         self.subcategories_filter = list(state.subcategories)
         self.amount_from_filter = state.amount_from
         self.amount_to_filter = state.amount_to
+        self.concept_filter = state.concept
         self.refresh()
 
     def refresh(self) -> None:
@@ -586,6 +596,7 @@ class PendingImportItemsView(QWidget):
             self.subcategories_filter,
             self.amount_from_filter,
             self.amount_to_filter,
+            self.concept_filter,
         )
         self.table.setRowCount(len(items))
         for row_index, item in enumerate(items):

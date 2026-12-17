@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from app_gestion_gastos.models import Expense
 from app_gestion_gastos.services import ExpenseService
+from app_gestion_gastos.sortable_table import set_description_column_widths
 
 PERIOD_OPTIONS = [
     ("Mensual", 1),
@@ -135,6 +136,7 @@ class DivideExpenseDialog(QDialog):
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Descripción", "Importe", "Categoría", "Subcategoría", "Fecha"])
+        set_description_column_widths(self.table, description_column=0)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._on_table_item_changed)

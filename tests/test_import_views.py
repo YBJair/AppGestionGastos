@@ -178,10 +178,13 @@ def test_import_views_show_requested_columns_and_enabled_import_buttons(tmp_path
     expected_headers = ["Descripción", "Alias", "Cantidad", "Categoría", "Subcategoría", "Fecha", "Genérico", "OK"]
     assert [similar_view.table.horizontalHeaderItem(i).text() for i in range(8)] == expected_headers
     assert [new_view.table.horizontalHeaderItem(i).text() for i in range(8)] == expected_headers
+    assert new_view.table.columnWidth(0) == 250
+    assert new_view.table.columnWidth(1) == 250
     assert similar_view.table.horizontalHeaderItem(similar_view.table.columnCount() - 1).text() == "OK"
     assert new_view.table.horizontalHeaderItem(new_view.table.columnCount() - 1).text() == "OK"
 
     window = MainWindow(ExpenseService(database))
+    assert window.table.columnWidth(1) == 300
     assert window.table.horizontalHeaderItem(window.table.columnCount() - 1).text() == "Seleccionar"
     tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
     assert tab_names[-3:] == ["Similares", "Nuevas", "Duplicados"]

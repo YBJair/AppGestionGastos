@@ -85,6 +85,7 @@ def test_dividing_a_travel_expense_keeps_its_travel_and_total(tmp_path) -> None:
     )
 
     dialog = DivideExpenseDialog(ExpenseService(database), database.list_all()[0])
+    assert dialog.table.columnWidth(0) == 300
     dialog._apply()
 
     divided = database.list_all()

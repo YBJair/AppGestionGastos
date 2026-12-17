@@ -4,6 +4,22 @@ from decimal import Decimal
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
 
+BASE_COLUMN_WIDTH = 100
+DESCRIPTION_ONLY_WIDTH = BASE_COLUMN_WIDTH * 3
+DESCRIPTION_ALIAS_WIDTH = int(BASE_COLUMN_WIDTH * 2.5)
+
+
+def set_description_column_widths(
+    table: QTableWidget,
+    description_column: int,
+    alias_column: int | None = None,
+) -> None:
+    if alias_column is None:
+        table.setColumnWidth(description_column, DESCRIPTION_ONLY_WIDTH)
+        return
+    table.setColumnWidth(description_column, DESCRIPTION_ALIAS_WIDTH)
+    table.setColumnWidth(alias_column, DESCRIPTION_ALIAS_WIDTH)
+
 
 class SortableTableWidget(QTableWidget):
     """QTableWidget que permite ordenar por cualquier columna haciendo clic en el encabezado.

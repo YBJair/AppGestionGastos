@@ -32,6 +32,7 @@ from app_gestion_gastos.services import ExpenseService
 from app_gestion_gastos.sortable_table import (
     SortableTableWidget,
     SortableTableWidgetItem,
+    set_description_column_widths,
 )
 
 
@@ -274,6 +275,9 @@ class DuplicateImportItemsView(QWidget):
         self.table.setHorizontalHeaderLabels(
             ["Descripción", "Alias", "Cantidad", "Categoría", "Subcategoría", "Fecha", "Genérico", "OK"]
         )
+        set_description_column_widths(
+            self.table, description_column=0, alias_column=1
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -491,6 +495,9 @@ class ImportItemsPopup(QDialog):
         self.table.setHorizontalHeaderLabels(
             ["Descripción", "Alias", "Cantidad", "Categoría", "Subcategoría", "Fecha", "Estado"]
         )
+        set_description_column_widths(
+            self.table, description_column=0, alias_column=1
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -557,6 +564,9 @@ class PendingImportItemsView(QWidget):
         self.table = SortableTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
             ["Descripción", "Alias", "Cantidad", "Categoría", "Subcategoría", "Fecha", "Genérico", "OK"]
+        )
+        set_description_column_widths(
+            self.table, description_column=0, alias_column=1
         )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

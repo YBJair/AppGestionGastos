@@ -34,7 +34,11 @@ from app_gestion_gastos.import_views import (
 )
 from app_gestion_gastos.models import Expense
 from app_gestion_gastos.services import ExpenseService
-from app_gestion_gastos.sortable_table import SortableTableWidget, SortableTableWidgetItem
+from app_gestion_gastos.sortable_table import (
+    SortableTableWidget,
+    SortableTableWidgetItem,
+    set_description_column_widths,
+)
 from app_gestion_gastos.text_utils import normalize_text
 from app_gestion_gastos.travel_views import TravelsView
 
@@ -297,12 +301,13 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._service = service
         self.setWindowTitle("AppGestionGastos")
-        self.resize(820, 480)
+        self.resize(1200, 600)
 
         self.table = SortableTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
             ["Fecha", "Descripcion", "Importe", "Categoria", "Subcategoria", "Generico", "Seleccionar"]
         )
+        set_description_column_widths(self.table, description_column=1)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)

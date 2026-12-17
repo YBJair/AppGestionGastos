@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
+build = ["pyinstaller>=6.0"]
 
 [project.scripts]
 app-gestion-gastos = "app_gestion_gastos.main:main"

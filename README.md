@@ -22,6 +22,15 @@ python -m pip install -e ".[dev]"
 python -m app_gestion_gastos
 ```
 
+## Generar ejecutable
+
+```powershell
+python -m pip install -e ".[build]"
+python -m PyInstaller --noconsole --onefile --name AppGestionGastos --paths src src\app_gestion_gastos\__main__.py
+```
+
+El ejecutable independiente se crea en `dist\AppGestionGastos.exe`.
+
 La base de datos se crea automaticamente en `~/.app_gestion_gastos/gastos.sqlite3`.
 Incluye las tablas `categories`, `subcategories`, `expenses`, `import_jobs` e
 `import_items`. Los importes se guardan como centavos enteros para evitar errores
